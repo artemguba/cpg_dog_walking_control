@@ -47,3 +47,10 @@ _build
 *.zip
 *.log
 *.dmp
+
+# Generated documents and validation reports
+*.docx
+*.pdf
+/validation/*.json
+/validation/tests.txt
+/SHA256SUMS.json

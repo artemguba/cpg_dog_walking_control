@@ -43,6 +43,9 @@ class MultiClockCPGUnitreeA1Env(CPGUnitreeA1Env):
         # CLI ablations can alter flags after the config's __post_init__.
         configure_multiclock_spaces(cfg)
         super().__init__(cfg, render_mode, **kwargs)
+        # The RL wrapper resets before the first policy action. Own the held
+        # motor target now; the published base creates it only during stepping.
+        self._processed_actions = as_torch(self._robot.data.default_joint_pos).clone()
         if bool(getattr(self, "_physics_handles_decimation", False)):
             raise RuntimeError(
                 "Multi-clock CPG needs one _apply_action callback per physics "

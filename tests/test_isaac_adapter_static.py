@@ -87,7 +87,8 @@ class FakeBase:
         self._physics_handles_decimation = getattr(cfg, "internal_decimation", False)
         self._robot = FakeRobot(self.num_envs)
         self._contact_sensor = self._robot
-        self._processed_actions = torch.zeros(self.num_envs, 12)
+        # The published CPG base creates its processed action buffer only in
+        # _pre_physics_step. Do not hide constructor/reset bugs in the adapter.
         self._foot_position_targets = torch.zeros(self.num_envs, 4, 3)
         self._joint_position_targets = torch.zeros(self.num_envs, 4, 3)
         self.reflex = FakeReflex(self.num_envs)
@@ -137,6 +138,36 @@ def config(**kwargs):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_first_reset_and_standing_target_before_any_policy_action(self):
+        class StandingRobot(FakeRobot):
+            def __init__(self, n):
+                super().__init__(n)
+                self.data.default_joint_pos.copy_(torch.arange(n * 12).reshape(n, 12) * .01)
+
+        with patch(__name__ + ".FakeRobot", StandingRobot):
+            env = Env(config(hold_standing_until_cpg_valid=True))
+        default_pose = env._robot.data.default_joint_pos.clone()
+        torch.testing.assert_close(env._processed_actions, default_pose)
+        self.assertNotEqual(env._processed_actions.data_ptr(), env._robot.data.default_joint_pos.data_ptr())
+        env._processed_actions[0, 0] = -10
+        torch.testing.assert_close(env._robot.data.default_joint_pos, default_pose)
+
+        env._reset_idx(None)
+        self.assertFalse(hasattr(env.cpg, "actions"))
+        torch.testing.assert_close(env._processed_actions, default_pose)
+        env._apply_action()
+        torch.testing.assert_close(env._robot.published[-1], default_pose)
+        self.assertFalse(bool(env._command_valid.any()))
+
+    def test_first_partial_reset_preserves_other_held_targets(self):
+        env = Env(config())
+        env._processed_actions[0] = 7
+        env._processed_actions[1] = -4
+        env._reset_idx(torch.tensor([1]))
+        torch.testing.assert_close(env._processed_actions[0], torch.full((12,), 7.))
+        torch.testing.assert_close(env._processed_actions[1], env._robot.data.default_joint_pos[1])
+        self.assertFalse(hasattr(env.cpg, "actions"))
+
     def test_target_is_current_not_future_and_motor_hold(self):
         env = Env(config())
         env._pre_physics_step(torch.zeros(2,12))

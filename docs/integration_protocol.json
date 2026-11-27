@@ -1,0 +1,204 @@
+{
+  "status": "prospective protocol; no Isaac robot experiments performed in this work",
+  "checked": "2026-11-04",
+  "target": {
+    "robot": "Unitree Go2",
+    "isaac_sim": "6.0.0.1",
+    "isaac_lab": "v3.0.0-beta2",
+    "backend": "PhysX with verified external decimation loop"
+  },
+  "initial_fixed_clocks_ms": {
+    "physics": 5,
+    "policy": 20,
+    "motor_target": 5,
+    "contact_sensor": 5
+  },
+  "h_max_grid_ms": [
+    0.05,
+    0.1,
+    0.2,
+    0.4,
+    0.8,
+    1.6
+  ],
+  "g_grid_ms": [
+    0.1,
+    0.2,
+    0.4,
+    0.8,
+    1.6,
+    3.2,
+    6.4
+  ],
+  "joint_pairs_ms": [
+    [
+      0.05,
+      0.1
+    ],
+    [
+      0.05,
+      0.2
+    ],
+    [
+      0.05,
+      0.4
+    ],
+    [
+      0.05,
+      0.8
+    ],
+    [
+      0.05,
+      1.6
+    ],
+    [
+      0.05,
+      3.2
+    ],
+    [
+      0.05,
+      6.4
+    ],
+    [
+      0.1,
+      0.1
+    ],
+    [
+      0.1,
+      0.2
+    ],
+    [
+      0.1,
+      0.4
+    ],
+    [
+      0.1,
+      0.8
+    ],
+    [
+      0.1,
+      1.6
+    ],
+    [
+      0.1,
+      3.2
+    ],
+    [
+      0.1,
+      6.4
+    ],
+    [
+      0.2,
+      0.2
+    ],
+    [
+      0.2,
+      0.4
+    ],
+    [
+      0.2,
+      0.8
+    ],
+    [
+      0.2,
+      1.6
+    ],
+    [
+      0.2,
+      3.2
+    ],
+    [
+      0.2,
+      6.4
+    ],
+    [
+      0.4,
+      0.4
+    ],
+    [
+      0.4,
+      0.8
+    ],
+    [
+      0.4,
+      1.6
+    ],
+    [
+      0.4,
+      3.2
+    ],
+    [
+      0.4,
+      6.4
+    ],
+    [
+      0.8,
+      0.8
+    ],
+    [
+      0.8,
+      1.6
+    ],
+    [
+      0.8,
+      3.2
+    ],
+    [
+      0.8,
+      6.4
+    ],
+    [
+      1.6,
+      1.6
+    ],
+    [
+      1.6,
+      3.2
+    ],
+    [
+      1.6,
+      6.4
+    ]
+  ],
+  "g_definition": {
+    "spiking": "causal queued inter-neuron delivery on absolute g ticks",
+    "phase": "held inter-oscillator coupling signals; this is an extension, not native spikes"
+  },
+  "topologies": [
+    "P4 chain",
+    "C4 ring",
+    "K1,3 star",
+    "K4 complete"
+  ],
+  "models": [
+    "phase oscillator adaptation",
+    "Izhikevich half-center adaptation"
+  ],
+  "tasks": [
+    "flat speed command and stand-turn segments",
+    "rough terrain and stairs",
+    "fixed push scenarios"
+  ],
+  "episodes_per_cell": 256,
+  "duration_seconds": 30,
+  "warmup_seconds": 5,
+  "planned_confirmatory_cells": 768,
+  "planned_robot_episodes": 196608,
+  "familywise_alpha": 0.05,
+  "minimum_successes_for_simultaneous_lower_bound_95": 255,
+  "note": "Family size must be expanded if checkpoints, gaits or other conditions are selected jointly; no robot result is implied by this count.",
+  "pairwise_binary_test": "paired exact McNemar with Holm over preregistered topology contrasts",
+  "continuous_metrics": "paired scenario differences; cluster by training seed when comparing algorithms",
+  "proposed_gait_class": {
+    "period_relative_error_max": 0.05,
+    "footfall_phase_error_cycles_max": 0.05,
+    "stride_cv_max": 0.1,
+    "phase_order_min": 0.9
+  },
+  "success": "Valid converged reference, neural class when applicable, required footfall class during commanded gait, no fall, and preregistered tracking tolerance.",
+  "failures": "Falls, missing traces, and unresolved references remain unconfirmed in denominator; successful full-horizon timeout is not a failure.",
+  "clocks": "Persistent absolute integer clock; no rounding g to physics or policy intervals; report subdivisions below h at input and delivery discontinuities.",
+  "reference": "Joint refinement of h,g,physics. During physics refinement hold motor target update at 5 ms, sensor periods at 5 ms and policy period at 20 ms; reject unconverged reference.",
+  "coupling": "Phase edge lag equals prescribed gait phase difference. Izh wiring must explicitly realize the same gait at fine reference. Match absolute incoming intermodule gain per node and control global E/I balance with explicit channels; do not require both E and I at degree-one nodes without extra channels.",
+  "training": "Numerical study freezes each controller; separately train at least 3 independent policies per architecture for algorithm comparison."
+}

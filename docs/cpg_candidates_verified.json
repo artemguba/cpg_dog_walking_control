@@ -1,0 +1,139 @@
+{
+  "checked": "2026-11-04",
+  "candidates": [
+    {
+      "id": "visual_postural",
+      "title": "Synergy of postural adaptation and exteroception for robust CPG-driven quadrupedal locomotion",
+      "year": 2026,
+      "paper": "https://www.nature.com/articles/s41598-026-55491-z",
+      "repo": "https://github.com/titoirfan/visual_postural_cpgrl",
+      "sha": "f34b3a370544f125af9c449b6c838f904c2e4686",
+      "simulator": "Isaac Sim 4.5.0 / Isaac Lab 2.1.0; Unitree A1",
+      "license": "MIT",
+      "checkpoints": "No weights in repository snapshot; author Google Drive policy_models.zip link exists but download not verified. https://drive.google.com/file/d/1DhYE_RvU2ClxBJzo0IdZwbjsDN6mu0fX/view",
+      "hooks": [
+        "modules/cpg.py:130 update_oscillator_states (dt + decimation)",
+        "exts/cpg/cpg/tasks/cpg/cpg_env.py:70 _pre_physics_step maps CPG to Cartesian feet, IK then targets; cpg_env_cfg.py:82 physics dt=.001, decimation10"
+      ],
+      "key_limit": "coupling_strength=0 default => g for interoscillator exchange has no effect until explicit coupling extension. CPG advances 10 internal steps once per policy callback, motor target held across physics window. Avoid changing sim.dt to sweep h."
+    },
+    {
+      "id": "deeptransition",
+      "title": "Viability leads to the emergence of gait transitions in learning agile quadrupedal locomotion on challenging terrains",
+      "year": 2024,
+      "paper": "https://www.nature.com/articles/s41467-024-47443-w",
+      "repo": "https://github.com/MiladShafiee/DeepTransition",
+      "sha": "db5b995f867c4f8a5b4b10f708b4911c8665bf31",
+      "simulator": "Isaac Gym Preview 3 / PhysX, Ubuntu18.04/20.04, A1 (paper also PyBullet tests)",
+      "license": "MIT root; redistributed dependencies preserve licenses",
+      "checkpoints": "Actually present binary: legged_gym/logs/quadruped/forceLowEnergyLowViabilityHigh/model_3000.pt (5,560,725bytes); exported/policies/policy_1.pt (938,197bytes)",
+      "hooks": [
+        "legged_gym/legged_gym/envs/base/CPG.py:166 integrate_oscillator_equations; hardcoded internal dt=.001; int(_dt/dt) substeps",
+        "legged_gym/legged_gym/envs/base/quadruped.py:378 _compute_torques => CPG foot target / IK / PD; called per physics step"
+      ],
+      "key_limit": "Constructor couple=False default. Coupled branch static inspection shows torch.sum(...,2) on (N,4) data, and residual frequency in-place accumulation; needs repair/verification before coupled topology experiment. Source int(_dt/.001) can silently truncate duration / integrate zero times for smaller dt. Not Isaac Lab."
+    },
+    {
+      "id": "learning_to_adapt",
+      "title": "Learning to adapt through bio-inspired gait strategies for versatile quadruped locomotion",
+      "year": 2025,
+      "paper": "https://doi.org/10.1038/s42256-025-01065-z",
+      "repo": "https://github.com/ihcr/learning_to_adapt",
+      "sha": "2066cbc6697f327d21a45035cd03b471b7f392fa",
+      "simulator": "RaiSim >=1.1.6 (not Isaac); Unitree A1",
+      "license": "GPL-3.0",
+      "checkpoints": "Actual binary policies/pi_loco/full.pt 4,841,835bytes; policies/pi_gs/full.pt 4,797,545bytes; observation mean/var CSV; paper figure CSV data included",
+      "hooks": [
+        "src/learning_to_adapt/gait_scheduler.cpp:137 GaitScheduler::step; phase increments lines307-334",
+        "scripts/run_demo.py:379 scheduler.step; 388 loco_policy.get_action; 397 gait-selector;402 sim.set_next_action"
+      ],
+      "key_limit": "Code is inference/demos/data, no full policy-training loop found. Gait scheduler is time/phase schedule, not spiking/coupled ODE CPG. Useful separate controller baseline; YAML physics/LL/loco2ms, gaitselector10ms. README obsolete clone URL ihcr/bio_gait."
+    },
+    {
+      "id": "cpgrl_original",
+      "title": "CPG-RL: Learning Central Pattern Generators for Quadruped Locomotion",
+      "year": 2022,
+      "paper": "https://arxiv.org/html/2211.00458v1",
+      "repo": null,
+      "simulator": "Original paper Isaac Gym / PhysX; A1; policy100Hz, oscillator+torque1kHz",
+      "license": "Exact original code release unverified",
+      "checkpoints": "Exact original author checkpoints unverified",
+      "hooks": [
+        "Paper equations RG amplitudes/phases",
+        "Available later author implementation is DeepTransition, not exact 2022 release"
+      ],
+      "key_limit": "Do not label original PyBullet: PyBullet repos found are third-party course implementations."
+    },
+    {
+      "id": "visual_cpgrl_original",
+      "title": "Visual CPG-RL: Learning Central Pattern Generators for Visually-Guided Quadruped Locomotion",
+      "year": 2024,
+      "paper": "https://arxiv.org/html/2212.14400v2",
+      "repo": null,
+      "simulator": "Isaac Gym / PhysX; Go1; policy100Hz,oscillator+torque1kHz",
+      "license": "Exact author code release unverified",
+      "checkpoints": "Unverified",
+      "hooks": [
+        "Paper studies MLP vs LSTM and interoscillator coupling w=0,.2,...,1",
+        "Author-family implementation DeepTransition; native Lab analogous visual_postural is a distinct later paper"
+      ],
+      "key_limit": "Sensory delay up to90ms is not allowable ODE integration h or spike exchange g. Literature only until original code found."
+    },
+    {
+      "id": "synloco",
+      "title": "SYNLOCO: Synthesizing Central Pattern Generator and Reinforcement Learning for Quadruped Locomotion",
+      "year": 2024,
+      "paper": "https://arxiv.org/abs/2310.06606",
+      "repo": null,
+      "project": "https://synloco.github.io/",
+      "simulator": "Isaac Gym shown in paper; Go1",
+      "license": "Not verified",
+      "checkpoints": "Not verified",
+      "hooks": [],
+      "key_limit": "Project page Code is plain text, bottom source-code link points to same project page. Public author implementation not confirmed; exclude runnable benchmark claim."
+    },
+    {
+      "id": "cpgen­n",
+      "title": "A Trainable CPG Framework for Quadruped Locomotion",
+      "year": 2026,
+      "paper": "https://arxiv.org/html/2610.36537v1",
+      "repo": null,
+      "simulator": "Isaac Gym,Go2,4096envs RTX3090; policy/CPG-ENN100Hz; physics/PD1kHz",
+      "license": "Not verified",
+      "checkpoints": "Paper pretrained ENN claim; no public weights verified",
+      "hooks": [
+        "Stein eight-neuron two-layer coupled CPG; RK4 stated in paper",
+        "ENN maps CPG rhythm +six trajectory variables to12joint references"
+      ],
+      "key_limit": "Preprint Oct27 2026. No author code link in paper and search unconfirmed. Do not call spiking Izh model."
+    },
+    {
+      "id": "spider",
+      "title": "Hexapod Gait Control Using Reinforcement Learning with Central Pattern Generator",
+      "year": 2026,
+      "paper": "ARIS2026 title/publication claimed in author README; independent paper URL unverified",
+      "repo": "https://github.com/chenpeiting/spider",
+      "sha": "f53662ebac30498b0c81a930566cfdc28080f25b",
+      "simulator": "Native Isaac Lab; SpiderPi18DOF",
+      "license": "No root LICENSE; GitHub API license None; template BSD statement does not establish license for full repo",
+      "checkpoints": "models/*.pt exist as 130-131byte Git LFS pointers only in downloaded archive; binary retrieval unverified",
+      "hooks": [
+        "source/spider/spider/tasks/manager_based/spider/spider_ik_cpg.py:163 IKCPGAction.process_actions",
+        "same file119-120 uses scalar phase and env.step_dt;174 phase+=2*pi*f*dt;247 CPG+residual=>JointPositionAction"
+      ],
+      "key_limit": "Single shared analytical phase + fixed gait offsets, not coupled ODE network: h numerical sensitivity and inter-node g not directly identifiable. Useful engineering baseline; not priority paper benchmark until full paper/license available."
+    }
+  ],
+  "bonus_eigenbot": {
+    "repo": "https://github.com/biorobotics/eigenbot_isaaclab",
+    "sha": "f9e4a5356348500b210a8a151b22b413ace6adcf",
+    "license": "No projectroot LICENSE detected, bundled IsaacLab licenses do not cover allproject",
+    "checkpoints": "None in snapshot",
+    "status": "Engineering testbed not standalone peer-reviewed paper artifact",
+    "hooks": [
+      "eigenbot/eigenbot/source/eigenbot/eigenbot/tasks/direct/eigenbot/cpg.py:111 HopfCPG.step",
+      "eigenbot_cpg_env.py:70 _apply_action,CPG.step(dt=cfg.sim.dt)"
+    ],
+    "limit": "cpg.py127 clamps radial contraction by +/-0.9/dt: sweeping dt changes implemented vector field! Separate this guard from numerical study."
+  }
+}

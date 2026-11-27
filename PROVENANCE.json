@@ -1,0 +1,114 @@
+{
+  "upstream": "https://github.com/titoirfan/visual_postural_cpgrl",
+  "upstream_commit": "f34b3a370544f125af9c449b6c838f904c2e4686",
+  "paper": "https://doi.org/10.1038/s41598-026-55491-z",
+  "target_isaac_lab": "user-installed runtime, inspect with check-env",
+  "target_isaac_sim": "6.0.0.1",
+  "status": "numerical prototype; Ubuntu/Isaac/CUDA validation pending",
+  "original_cpg_unchanged": true,
+  "modified_upstream_files": [
+    "exts/cpg/cpg/tasks/__init__.py",
+    "exts/cpg/cpg/tasks/cpg/benchmark_env_cfg.py",
+    "exts/cpg/cpg/tasks/cpg/cpg_env_cfg.py",
+    "exts/cpg/cpg/tasks/cpg/unitree_a1_env.py",
+    "exts/cpg/cpg/tasks/cpg/unitree_a1_env_cfg.py",
+    "exts/cpg/cpg/tasks/cpg/cpg_env.py",
+    "exts/cpg/cpg/tasks/cpg/events.py"
+  ],
+  "new_files": [
+    "README_RU.md",
+    "exts/cpg/cpg/tasks/cpg/agents/multiclock_ppo_cfg.py",
+    "exts/cpg/cpg/tasks/cpg/cpg_multiclock_env.py",
+    "exts/cpg/cpg/tasks/cpg/cpg_multiclock_env_cfg.py",
+    "exts/cpg/cpg/tasks/cpg/register_multiclock.py",
+    "modules/hg_eval.py",
+    "modules/izh_neurons.py",
+    "modules/lab_compat.py",
+    "modules/multiclock_cpg.py",
+    "modules/multiclock_registration.py",
+    "modules/neural_clock.py",
+    "run_ubuntu.sh",
+    "scripts/check_environment.py",
+    "scripts/launch_lab_rl.py",
+    "scripts/run_go2_hg_sweep.py",
+    "scripts/run_multiclock_smoke.py",
+    "tests/test_hg_eval.py",
+    "tests/test_isaac_adapter_static.py",
+    "tests/test_izh_neurons.py",
+    "tests/test_launch_helpers.py",
+    "tests/test_neural_clock.py",
+    "tests/test_phase_core.py",
+    "tests/test_rsl_dependency.py",
+    "validation/calibrate_izh.py",
+    "validation/izh_calibration.json",
+    "validation/izh_calibration_float32.json",
+    "validation/local_tests.json",
+    "validation/tests.txt",
+    "modules/kit_startup.py",
+    "scripts/train_go2_probe.sh",
+    "tests/test_kit_startup.py",
+    "tests/test_sensor_interop.py"
+  ],
+  "tests": {
+    "timestamp_utc": "2026-11-27T17:14:46.453980+00:00",
+    "python": "3.12.14",
+    "torch": "2.12.0+cpu",
+    "warp": "1.13.0",
+    "tests_run": 65,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "success": true,
+    "wall_seconds": 11.514,
+    "scope": "CPU numerical, synthetic gait, mocked adapter/startup and native Warp CPU shared-memory reset tests; no Isaac Sim or CUDA execution",
+    "repository": "https://github.com/artemguba/cpg_dog_walking_control"
+  },
+  "all_four_graph_neural_calibrations_pass": true,
+  "robot_experiments_performed": false,
+  "trained_weights_included": false,
+  "go2_hg_sweeps": {
+    "slices": [
+      "h",
+      "g"
+    ],
+    "unique_candidate_pairs": 12,
+    "control_pairs": 8,
+    "trained_checkpoint_required": true,
+    "isaac_runtime_validated": false
+  },
+  "ubuntu_runtime": {
+    "python": "/home/guba_av/.conda/envs/isaacsim6_gui/bin/python",
+    "isaaclab_root": "/home/guba_av/IsaacLab",
+    "archive_directory": "/home/guba_av/IsaacLab/Archive_from_PC",
+    "user_reported_successful_run": "2026-10-27",
+    "user_reported_isaac_sim": "6.0.0.1",
+    "user_reported_isaac_lab": "6.1.11",
+    "remote_runtime_verified": false
+  },
+  "reviewed_isaac_lab_api": "v3.0.0-beta2",
+  "rsl_startup_fix": {
+    "version_source": "RSL_RL_VERSION in the loaded Lab source checkout",
+    "checked_before_simulator": true
+  },
+  "kit_startup_fix": {
+    "evidence": "User train_probe.log: pxr loaded before SimulationApp, then free(): invalid pointer; bare AppLauncher reaches ISAAC_STARTUP_OK",
+    "change": "Start Kit before CPG config import; modern launch_simulation reuses existing Kit",
+    "applies_to": [
+      "train",
+      "play",
+      "smoke",
+      "h/g sweep workers"
+    ],
+    "isaac_validation": "User reached RslRlVecEnvWrapper and environment reset after Kit-first change; PPO not yet confirmed"
+  },
+  "warp_sensor_fix": {
+    "evidence": "User traceback: sensor_base._resolve_indices_and_mask indexes _reset_mask_torch, but its runtime type is wp.array",
+    "change": "Repair per-sensor cached shared Torch reset view before parent scene.reset; explicit shared Torch reads in adapter and evaluation",
+    "installed_lab_files_modified": false,
+    "neural_model_or_hg_clocks_changed": false,
+    "ubuntu_validation": "pending user probe"
+  },
+  "repository": "https://github.com/artemguba/cpg_dog_walking_control",
+  "repository_import_date": "2026-11-27",
+  "research_documents": "docs/: preserved draft and prospective protocol; not validated Go2 training results"
+}

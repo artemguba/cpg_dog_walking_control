@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.docx -text
+*.png -text
+*.jpg -text
+*.pdf -text

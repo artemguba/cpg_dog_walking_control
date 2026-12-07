@@ -1,0 +1,3 @@
+# Video tools only; preserve the existing Isaac/PyTorch/CUDA installation.
+Pillow>=10
+imageio-ffmpeg==0.8.2

@@ -71,6 +71,8 @@ def main():
     parser.add_argument('--mode',choices=['train','play'],default='train')
     parser.add_argument('--kit-first', action=argparse.BooleanOptionalAction, default=None,
                         help='Start Kit before modern task config loading; automatic for Izh/MultiClock CPG tasks.')
+    parser.add_argument('--training-manifest', type=Path,
+                        help='Capture the initial and final policies for a before/after video.')
     parser.add_argument('--print-rsl-requirement',action='store_true',
                         help='Print the installed Lab training script requirement without launching Isaac.')
     parser.add_argument('--print-installed-lab-root',action='store_true',
@@ -95,6 +97,8 @@ def main():
         print(requirement)
         return
     check_rsl_dependency(requirement)
+    if args.training_manifest is not None and args.mode != 'train':
+        raise ValueError('--training-manifest is only supported in train mode')
     if '--external_callback' in forward:raise ValueError('Registration callback is owned by this launcher')
     source=target.read_text(encoding='utf-8')
     sys.path[:0]=[str(target.parent),str(ROOT),str(ROOT/'exts'/'cpg')]
@@ -105,10 +109,19 @@ def main():
         early_kit = is_cpg_task(forward) if args.kit_first is None else args.kit_first
         if early_kit:
             with kit_first(forward):
-                runpy.run_path(str(target),run_name='__main__')
+                if args.training_manifest is None:
+                    runpy.run_path(str(target),run_name='__main__')
+                else:
+                    from modules.training_capture import capture_training
+                    with capture_training(args.training_manifest):
+                        runpy.run_path(str(target),run_name='__main__')
         else:
+            if args.training_manifest is not None:
+                raise ValueError('--training-manifest requires --kit-first')
             runpy.run_path(str(target),run_name='__main__')
     else:
+        if args.training_manifest is not None:
+            raise ValueError('--training-manifest requires a modern Isaac Lab RSL-RL launcher')
         code=compile(legacy_registration_tree(source,str(target)),str(target),'exec')
         exec(code,{'__name__':'__main__','__file__':str(target)})
 

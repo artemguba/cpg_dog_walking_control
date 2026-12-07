@@ -45,6 +45,14 @@
     "modules/kit_startup.py",
     "scripts/train_go2_probe.sh",
     "tests/test_kit_startup.py",
-    "tests/test_sensor_interop.py"
+    "tests/test_sensor_interop.py",
+    "modules/showcase_video.py",
+    "modules/training_capture.py",
+    "scripts/render_go2_showcase.py",
+    "scripts/run_go2_showcase.py",
+    "scripts/train_go2_showcase.sh",
+    "requirements-video.txt",
+    "tests/test_showcase_video.py",
+    "tests/test_training_capture.py"
   ]
 }

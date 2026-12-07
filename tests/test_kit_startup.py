@@ -1,5 +1,5 @@
 """Exercise startup ordering and ownership without an Isaac installation."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 from pathlib import Path
 import sys
@@ -116,3 +116,34 @@ class KitStartupTests(unittest.TestCase):
             ), redirect_stdout(io.StringIO()):
                 launch_main()
         self.assertEqual(self.events, ["start", "training", ("close", 0)])
+
+    def test_training_capture_flag_is_consumed_before_official_launcher(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+            target = Path(directory) / "scripts/reinforcement_learning/rsl_rl/train.py"
+            target.parent.mkdir(parents=True)
+            target.write_text('RSL_RL_VERSION="5.0.1"\n# --external_callback\n', encoding="utf-8")
+            manifest = Path(directory) / "training.json"
+
+            @contextmanager
+            def capture(path):
+                self.assertEqual(self.events, ["start"])
+                self.assertEqual(path, manifest)
+                self.events.append("capture")
+                yield
+                self.events.append("captured")
+
+            def run_target(*args, **kwargs):
+                self.assertEqual(self.events, ["start", "capture"])
+                self.assertNotIn("--training-manifest", sys.argv)
+                self.assertNotIn(str(manifest), sys.argv)
+
+            with patch.dict(sys.modules, self.modules), patch(
+                "scripts.launch_lab_rl.installed_isaaclab_root", return_value=None
+            ), patch("importlib.metadata.version", return_value="5.0.1"), patch(
+                "scripts.launch_lab_rl.runpy.run_path", side_effect=run_target
+            ), patch("modules.training_capture.capture_training", side_effect=capture), patch.object(
+                sys, "path", sys.path.copy()
+            ), patch.object(sys, "argv", ["launch_lab_rl.py", "--isaaclab", directory,
+                "--task", "Izh-CPG-Flat-Unitree-Go2-v0", "--training-manifest", str(manifest)]), redirect_stdout(io.StringIO()):
+                launch_main()
+        self.assertEqual(self.events, ["start", "capture", "captured", ("close", 0)])

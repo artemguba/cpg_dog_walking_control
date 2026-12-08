@@ -32,7 +32,7 @@ def push_by_setting_velocity_local(
     range_list = [velocity_range.get(key, (0.0, 0.0)) for key in ["x", "y", "z"]]
     ranges = torch.tensor(range_list, device=asset.device)
     push_vel_b = math_utils.sample_uniform(ranges[:, 0], ranges[:, 1], (len(env_ids), 3), device=asset.device)
-    push_vel_w = math_utils.quat_rotate(as_torch(asset.data.root_quat_w)[env_ids], push_vel_b)
+    push_vel_w = math_utils.quat_apply(as_torch(asset.data.root_quat_w)[env_ids], push_vel_b)
 
     # apply push in world frame
     vel_w = as_torch(asset.data.root_vel_w)[env_ids]
@@ -83,7 +83,7 @@ def push_velocity_curriculum(
     push_vel_b[:, 1] = mags * torch.sin(angles)
 
     # apply pushes in world frame
-    push_vel_w = math_utils.quat_rotate(as_torch(asset.data.root_quat_w)[env_ids], push_vel_b)
+    push_vel_w = math_utils.quat_apply(as_torch(asset.data.root_quat_w)[env_ids], push_vel_b)
     vel_w = as_torch(asset.data.root_vel_w)[env_ids]
     vel_w[:, :3] += push_vel_w
 

@@ -439,7 +439,7 @@ class UnitreeA1Env(DirectRLEnv):
 
         feet_disp_w = as_torch(self._robot.data.body_pos_w)[:, self.feet_link_ids, :] - as_torch(self._robot.data.root_pos_w).unsqueeze(1)
         ref_quat_w = as_torch(self._robot.data.root_quat_w).unsqueeze(1).repeat(1, 4, 1)
-        feet_pos_b = math_utils.quat_rotate_inverse(ref_quat_w.reshape(-1, 4), feet_disp_w.reshape(-1, 3)).reshape(-1, 4, 3)
+        feet_pos_b = math_utils.quat_apply_inverse(ref_quat_w.reshape(-1, 4), feet_disp_w.reshape(-1, 3)).reshape(-1, 4, 3)
         self.log_feet_pos[:, :, :, self.eval_step_idx] = feet_pos_b
 
         # Increment idx

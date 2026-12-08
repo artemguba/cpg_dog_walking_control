@@ -53,7 +53,7 @@ def main():
     if not args.check_render and args.manifest is None:
         parser.error("Supply --manifest, or use --check-render for the camera preflight")
     from modules.kit_startup import kit_first
-    with kit_first(["--viz", "none", "--enable_cameras", "--device", args.device]):
+    with kit_first(["--viz", "none", "--enable_cameras", "--video", "--device", args.device], force_headless=True):
         record(args)
 
 

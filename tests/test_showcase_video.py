@@ -1,8 +1,10 @@
 """Media/clock checks use explicitly labelled fixtures, never simulated robot results."""
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +16,7 @@ from modules.showcase_video import (RGBReader, RGBWriter, compose_movie, find_ff
                                     spike_bin, validate_trace, video_step_stride)
 from modules.training_capture import sha256, write_json
 from scripts.run_go2_showcase import main as run_showcase, media_check, training_command
+from scripts.render_go2_showcase import main as render_main
 
 
 def make_fixture(root):
@@ -48,6 +51,16 @@ def make_fixture(root):
 
 
 class ShowcaseClockTests(unittest.TestCase):
+    def test_renderer_requests_offscreen_kit_and_perspective_video(self):
+        with patch.object(sys, "argv", ["render_go2_showcase.py", "--check-render", "--output", "unused"]), patch(
+            "modules.kit_startup.kit_first", return_value=nullcontext()
+        ) as startup, patch("scripts.render_go2_showcase.record") as record:
+            render_main()
+        self.assertTrue(startup.call_args.kwargs["force_headless"])
+        self.assertIn("--video", startup.call_args.args[0])
+        self.assertIn("--enable_cameras", startup.call_args.args[0])
+        self.assertTrue(record.call_args.args[0].check_render)
+
     def test_video_frames_are_exact_policy_steps(self):
         self.assertEqual(video_step_stride(.02, 25), 2)
         self.assertEqual(video_step_stride(.02, 50), 1)
@@ -79,10 +92,18 @@ class ShowcaseClockTests(unittest.TestCase):
 
             def failing_camera(command, log, environment):
                 calls.append(command)
+                self.assertNotIn("DISPLAY", environment)
+                self.assertNotIn("WAYLAND_DISPLAY", environment)
+                self.assertEqual(environment["HEADLESS"], "1")
+                self.assertEqual(environment["LIVESTREAM"], "0")
                 raise RuntimeError("camera unavailable")
 
-            with patch("scripts.run_go2_showcase.media_check"), patch(
+            with patch.dict(os.environ, {"DISPLAY": "localhost:10.0", "WAYLAND_DISPLAY": "wayland-0"}), patch(
+                "scripts.run_go2_showcase.media_check"
+            ), patch(
                 "scripts.run_go2_showcase.run_logged", side_effect=failing_camera
+            ), patch(
+                "scripts.run_go2_showcase.subprocess.check_output", return_value="fixture_commit\n"
             ), self.assertRaisesRegex(RuntimeError, "camera unavailable"):
                 run_showcase(["--output", str(output)])
             self.assertEqual(len(calls), 1)
@@ -99,7 +120,9 @@ class ShowcaseClockTests(unittest.TestCase):
             write_json(output / "training.json", {"status": "completed"})
             with patch("scripts.run_go2_showcase.media_check"), patch(
                 "scripts.run_go2_showcase.run_logged"
-            ) as logged, patch("modules.showcase_video.compose_movie", return_value=output / "film.mp4"):
+            ) as logged, patch("modules.showcase_video.compose_movie", return_value=output / "film.mp4"), patch(
+                "scripts.run_go2_showcase.subprocess.check_output", return_value="fixture_commit\n"
+            ):
                 run_showcase(["--render-only", str(output)])
             self.assertEqual(logged.call_count, 2)
             for call in logged.call_args_list:

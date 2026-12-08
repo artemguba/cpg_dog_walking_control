@@ -1,6 +1,7 @@
 """Exercise startup ordering and ownership without an Isaac installation."""
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -8,7 +9,7 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from modules.kit_startup import close_kit, is_cpg_task, kit_first
+from modules.kit_startup import close_kit, headless_environment, is_cpg_task, kit_first
 from scripts.launch_lab_rl import main as launch_main
 
 
@@ -55,6 +56,52 @@ class KitStartupTests(unittest.TestCase):
             with kit_first(["--video", "--distributed"]):
                 self.assertTrue(self.arguments[0].enable_cameras)
                 self.assertTrue(self.arguments[0].distributed)
+
+    def test_headless_child_environment_preserves_cuda_and_leaves_parent_untouched(self):
+        parent = {"DISPLAY": "localhost:10.0", "WAYLAND_DISPLAY": "wayland-0", "HEADLESS": "0",
+                  "LIVESTREAM": "2", "XR": "1", "CUDA_VISIBLE_DEVICES": "0",
+                  "VK_ICD_FILENAMES": "/driver/nvidia_icd.json", "LD_LIBRARY_PATH": "/existing/libraries"}
+        child = headless_environment(parent)
+        self.assertNotIn("DISPLAY", child)
+        self.assertNotIn("WAYLAND_DISPLAY", child)
+        self.assertEqual((child["HEADLESS"], child["LIVESTREAM"], child["XR"]), ("1", "0", "0"))
+        for key in ("CUDA_VISIBLE_DEVICES", "VK_ICD_FILENAMES", "LD_LIBRARY_PATH"):
+            self.assertEqual(child[key], parent[key])
+        self.assertEqual(parent["DISPLAY"], "localhost:10.0")
+        self.assertEqual(parent["LIVESTREAM"], "2")
+
+    def test_offscreen_constructor_is_explicit_and_environment_is_scoped(self):
+        inherited = {"DISPLAY": "localhost:10.0", "WAYLAND_DISPLAY": "wayland-0", "HEADLESS": "0",
+                     "LIVESTREAM": "2", "XR": "1"}
+        with patch.dict(os.environ, inherited), patch.dict(sys.modules, self.modules), redirect_stdout(io.StringIO()):
+            with kit_first(["--viz", "none", "--video"], force_headless=True):
+                self.assertNotIn("DISPLAY", os.environ)
+                self.assertNotIn("WAYLAND_DISPLAY", os.environ)
+                self.assertEqual(os.environ["XR"], "0")
+                self.assertTrue(self.arguments[0].headless)
+                self.assertFalse(self.arguments[0].headless_explicit)
+                self.assertEqual(self.arguments[0].livestream, 0)
+                self.assertTrue(self.arguments[0].video)
+                self.assertTrue(self.arguments[0].enable_cameras)
+            for key, value in inherited.items():
+                self.assertEqual(os.environ[key], value)
+
+    def test_startup_failure_also_restores_the_original_display(self):
+        launcher_class = self.modules["isaaclab.app"].AppLauncher
+        test = self
+
+        class FailingLauncher(launcher_class):
+            def __init__(self, args):
+                test.assertNotIn("DISPLAY", os.environ)
+                raise RuntimeError("graphics startup failed")
+
+        with patch.dict(os.environ, {"DISPLAY": "localhost:10.0"}), patch.dict(sys.modules, self.modules), patch.object(
+            self.modules["isaaclab.app"], "AppLauncher", FailingLauncher
+        ), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "graphics startup failed"):
+                with kit_first(["--video"], force_headless=True):
+                    self.fail("Kit startup should have failed")
+            self.assertEqual(os.environ["DISPLAY"], "localhost:10.0")
 
     def test_preloaded_usd_fails_before_native_start(self):
         with patch.dict(sys.modules, {**self.modules, "pxr": ModuleType("pxr")}), self.assertRaisesRegex(

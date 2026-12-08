@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from modules.training_capture import write_json
+from modules.kit_startup import headless_environment
 
 
 def run_logged(command, log_path, environment):
@@ -131,7 +132,7 @@ def main(argv=None):
         print(json.dumps({"settings": settings, "output": str(output), "neural_h_s": .00005,
                           "spike_g_s": .0001, "training_command": training_command(settings, output)}, indent=2))
         return
-    environment = os.environ.copy()
+    environment = headless_environment()
     environment["CPG_PYTHON"] = sys.executable
     environment.setdefault("ISAACLAB_ROOT", "/home/guba_av/IsaacLab3")
     environment["PYTHONUNBUFFERED"] = "1"
@@ -139,7 +140,8 @@ def main(argv=None):
         output.mkdir(parents=True, exist_ok=False)
     print(f"[CPG] Output directory: {output}", flush=True)
     job = {"schema": 1, "settings": settings, "status": "preflight", "python": sys.executable,
-           "isaaclab_root": environment["ISAACLAB_ROOT"]}
+           "isaaclab_root": environment["ISAACLAB_ROOT"],
+           "graphics": {"headless": True, "livestream": 0, "display": None, "wayland_display": None}}
     try:
         job["git_commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     except (OSError, subprocess.CalledProcessError):
@@ -179,6 +181,9 @@ def main(argv=None):
         job.update(status="failed", error=repr(error))
         write_json(output / "job.json", job)
         print(f"[CPG] Failed. Logs: {output}", file=sys.stderr, flush=True)
+        if not (output / "training.json").exists():
+            print("[CPG] Training was not started. The workflow has stopped; tail -f only watches the log.",
+                  file=sys.stderr, flush=True)
         raise
 
 

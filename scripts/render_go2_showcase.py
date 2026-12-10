@@ -22,6 +22,7 @@ def configure_controller(cfg, snapshot):
     cfg.sim.render_interval = cfg.decimation
     cfg.contact_sensor.update_period = snapshot["contact_sensor_s"]
     cfg.height_scanner.update_period = snapshot["height_scanner_s"]
+    cfg.cpg_fixed_current = snapshot.get("cpg_fixed_current")
     if "hold_standing_until_cpg_valid" in snapshot:
         cfg.hold_standing_until_cpg_valid = snapshot["hold_standing_until_cpg_valid"]
     cfg.cpg_config = deepcopy(cfg.cpg_config)
@@ -32,11 +33,20 @@ def configure_controller(cfg, snapshot):
         cfg.cpg_izh_config = IzhConfig(**snapshot["izh_config"])
 
 
+def manifest_task(manifest):
+    if manifest.get("task"):
+        return manifest["task"]
+    if manifest["controller"].get("cpg_fixed_current") is not None:
+        return "Izh-CPG-Tonic-Flat-Unitree-Go2-v1"
+    return "Izh-CPG-Flat-Unitree-Go2-v0"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--stage", choices=("before", "after"), default="after")
     parser.add_argument("--check-render", action="store_true")
+    parser.add_argument("--task", help="Task for camera preflight; other runs use their training manifest")
     parser.add_argument("--telemetry-only", action="store_true", help="Run the same physics/CPG without camera capture")
     parser.add_argument("--probe-current", type=float, help="Diagnostic intervention: fix all four tonic currents in native neural units")
     parser.add_argument("--output", type=Path, required=True)
@@ -90,10 +100,10 @@ def record(args):
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
-    task = "Izh-CPG-Flat-Unitree-Go2-v0"
-    cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
     checkpoint = None
     if args.check_render:
+        task = args.task or "Izh-CPG-Flat-Unitree-Go2-v0"
+        cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
         cfg.sim.dt, cfg.decimation, cfg.sim.render_interval = .005, 4, 4
         cfg.motor_update_period_s = cfg.contact_sensor.update_period = .005
         cfg.height_scanner.update_period = .02
@@ -104,6 +114,10 @@ def record(args):
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         if manifest["status"] != "completed":
             raise ValueError("Training has not completed; no final comparison is available")
+        task = manifest_task(manifest)
+        if args.task is not None and args.task != task:
+            raise ValueError("Task override differs from the training manifest")
+        cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
         configure_controller(cfg, manifest["controller"])
         key = "initial" if args.stage == "before" else "final"
         checkpoint = Path(manifest[key + "_checkpoint"])
@@ -161,6 +175,8 @@ def record(args):
         core = base.cpg._izh
         probe_action = None
         if args.probe_current is not None:
+            if getattr(base.cfg, "cpg_fixed_current", None) is not None:
+                raise ValueError("Drive-action intervention is only defined for the original free-drive controller")
             probe_action = current_to_policy_action(args.probe_current, current_gain=core.cfg.current_gain,
                 omega_range=base.cpg.cfg.omega_range, action_scale=base.cfg.action_scale)
             if agent_cfg.clip_actions is not None and abs(probe_action) > agent_cfg.clip_actions:
@@ -265,6 +281,7 @@ def record(args):
             "schema": 1, "stage": "camera_preflight" if args.check_render else args.stage,
             "checkpoint": str(checkpoint) if checkpoint else None, "checkpoint_sha256": sha256(checkpoint) if checkpoint else None,
             "controller": controller_snapshot(base), "seed": args.seed, "speed_m_s": args.speed,
+            "task": task,
             "probe": None if probe_action is None else {"kind": "fixed_tonic_current", "current": args.probe_current,
                 "policy_action_value": probe_action, "indices": [8, 9, 10, 11], "scope": "diagnostic intervention; not original trained-policy performance"},
             "video_available": not args.telemetry_only,

@@ -16,8 +16,12 @@ def configure_multiclock_spaces(cfg):
         raise ValueError("reflex_h_s must be positive finite seconds")
     if cfg.motor_update_period_s < cfg.sim.dt:
         raise ValueError("Motor period cannot be finer than physics callbacks")
-    cfg.action_space = 24 if cfg.enable_reflex_network else 12
-    cfg.observation_space = 77 + (12 if cfg.enable_reflex_network else 0)
+    fixed_current = getattr(cfg, "cpg_fixed_current", None)
+    if fixed_current is not None and (cfg.cpg_backend != "izh" or not math.isfinite(fixed_current) or fixed_current <= 0):
+        raise ValueError("A fixed positive tonic current requires the Izh backend")
+    cpg_actions = 8 if fixed_current is not None else 12
+    cfg.action_space = cpg_actions + (12 if cfg.enable_reflex_network else 0)
+    cfg.observation_space = 65 + cfg.action_space
     if cfg.observe_cpg_design_parameters:
         cfg.observation_space += 3
     if cfg.enable_exteroception:
@@ -41,6 +45,7 @@ class MultiClockCPGUnitreeA1FlatEnvCfg(CPGUnitreeA1FlatEnvCfg):
     cpg_topology: str = "ring"
     cpg_coupling_strength: float | None = None
     cpg_izh_config: object | None = None
+    cpg_fixed_current: float | None = None
     motor_update_period_s: float = 0.001
     reflex_h_s: float = 0.001
     hold_standing_until_cpg_valid: bool = True
@@ -59,6 +64,7 @@ class MultiClockCPGUnitreeA1RoughEnvCfg(CPGUnitreeA1RoughEnvCfg):
     cpg_topology: str = "ring"
     cpg_coupling_strength: float | None = None
     cpg_izh_config: object | None = None
+    cpg_fixed_current: float | None = None
     motor_update_period_s: float = 0.001
     reflex_h_s: float = 0.001
     hold_standing_until_cpg_valid: bool = True
@@ -77,6 +83,7 @@ class MultiClockCPGUnitreeA1StairsEnvCfg(CPGUnitreeA1StairsEnvCfg):
     cpg_topology: str = "ring"
     cpg_coupling_strength: float | None = None
     cpg_izh_config: object | None = None
+    cpg_fixed_current: float | None = None
     motor_update_period_s: float = 0.001
     reflex_h_s: float = 0.001
     hold_standing_until_cpg_valid: bool = True
@@ -160,3 +167,52 @@ class IzhCPGUnitreeGo2RoughEnvCfg(MultiClockCPGUnitreeGo2RoughEnvCfg):
 @configclass
 class IzhCPGUnitreeGo2StairsEnvCfg(MultiClockCPGUnitreeGo2StairsEnvCfg):
     cpg_backend: str = "izh"
+
+
+@configclass
+class IzhCPGUnitreeGo2TonicFlatEnvCfg(IzhCPGUnitreeGo2FlatEnvCfg):
+    """New nominal forward-learning task, calibrated by the I=5 intervention.
+
+    Eight amplitude and twelve postural actions; no policy drive actions.
+    This changes the training problem and requires new 88-input/20-output weights.
+    """
+    cpg_fixed_current: float | None = 5.0
+    tonic_contact_reward_scale: float = .3
+    tonic_fall_penalty: float = 2.0
+
+    def __post_init__(self):
+        super().__post_init__()
+        configure_tonic_go2_forward(self)
+
+
+def configure_tonic_go2_forward(cfg):
+    """Own the nominal forward curriculum; preserve other task configurations."""
+    cfg.sim.dt, cfg.decimation, cfg.sim.render_interval = .005, 4, 4
+    cfg.motor_update_period_s = cfg.contact_sensor.update_period = .005
+    cfg.height_scanner.update_period = .02
+    cfg.neural_h_s, cfg.spike_g_s, cfg.reflex_h_s = .00005, .0001, .001
+    cfg.cpg_topology, cfg.cpg_coupling_strength = "full", .1
+    cfg.cpg_config = deepcopy(cfg.cpg_config)
+    cfg.cpg_config.use_fixed_initialization = True
+    cfg.cpg_config.ground_clearance_range = (.04, .06)
+    cfg.cpg_config.ground_penetration_range = (0., .01)
+    cfg.cpg_config.robot_height_range = (.29, .31)
+    cfg.cpg_config.fixed_ground_clearance = .05
+    cfg.cpg_config.fixed_ground_penetration = .005
+    cfg.cpg_config.fixed_robot_height = .30
+    cfg.enable_reflex_network, cfg.enable_exteroception = True, False
+    cfg.debug_vis = False
+    cfg.observation_noises = deepcopy(cfg.observation_noises)
+    cfg.observation_noises.enable = False
+    cfg.commands = deepcopy(cfg.commands)
+    cfg.commands.lin_vel_x_ranges = (.4, .4)
+    cfg.commands.lin_vel_y_ranges = cfg.commands.ang_vel_z_ranges = (0., 0.)
+    cfg.commands.sample_heading_tracking_envs = cfg.commands.sample_standing_still_envs = False
+    cfg.events = deepcopy(cfg.events)
+    cfg.events.push_robot = cfg.events.resample_commands = None
+    cfg.events.add_base_mass = cfg.events.scale_link_masses = None
+    cfg.events.physics_material.params["static_friction_range"] = (1., 1.)
+    cfg.events.physics_material.params["dynamic_friction_range"] = (.8, .8)
+    cfg.events.reset_base.params["pose_range"]["yaw"] = (-.1, .1)
+    cfg.flat_orientation_reward_scale = -.5
+    configure_multiclock_spaces(cfg)

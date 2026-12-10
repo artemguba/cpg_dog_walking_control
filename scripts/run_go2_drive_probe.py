@@ -43,6 +43,8 @@ def main(argv=None):
     manifest = json.loads((job / "training.json").read_text(encoding="utf-8"))
     if manifest["status"] != "completed" or manifest["controller"]["cpg_backend"] != "izh":
         parser.error("A completed Izh CPG training job is required")
+    if manifest["controller"].get("cpg_fixed_current") is not None:
+        parser.error("This paired intervention targets the original free-drive policy, not the new tonic task")
     original = json.loads((job / "job.json").read_text(encoding="utf-8"))["settings"]
     policy_s = manifest["controller"]["physics_s"] * manifest["controller"]["decimation"]
     for label, seconds in (("Duration", args.seconds), ("Warmup", args.warmup_seconds)):

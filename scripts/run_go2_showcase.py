@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from modules.training_capture import write_json
 from modules.kit_startup import headless_environment
+from modules.showcase_diagnostics import diagnose_job
 
 
 def run_logged(command, log_path, environment):
@@ -71,9 +72,12 @@ def media_check(directory):
 
 
 def training_command(settings, output):
-    return ["bash", "scripts/train_go2_probe.sh", "--num_envs", str(settings["num_envs"]),
+    tonic = settings.get("profile") == "tonic-forward"
+    script = "scripts/train_go2_tonic.sh" if tonic else "scripts/train_go2_probe.sh"
+    run_name = f"tonic_seed{settings['seed']}" if tonic else f"advisor_seed{settings['seed']}"
+    return ["bash", script, "--num_envs", str(settings["num_envs"]),
             "--max_iterations", str(settings["iterations"]), "--seed", str(settings["seed"]),
-            "--device", settings["device"], "--run_name", f"advisor_seed{settings['seed']}",
+            "--device", settings["device"], "--run_name", run_name,
             "--logger", "tensorboard", "--training-manifest", str(output / "training.json")]
 
 
@@ -87,7 +91,8 @@ def render_command(settings, output, stage):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--iterations", type=int, default=1000)
+    parser.add_argument("--profile", choices=("original", "tonic-forward"), default="original")
+    parser.add_argument("--iterations", type=int, help="Default: original=1000, tonic-forward=200")
     parser.add_argument("--num-envs", type=int, default=256)
     parser.add_argument("--seconds", type=float, default=12.)
     parser.add_argument("--warmup-seconds", type=float, default=1.)
@@ -102,11 +107,13 @@ def main(argv=None):
     mode.add_argument("--compose-only", type=Path, help="Rebuild the annotated film from existing recordings, without Isaac")
     mode.add_argument("--plan", action="store_true", help="Print settings without starting Isaac")
     args = parser.parse_args(argv)
+    if args.iterations is None:
+        args.iterations = 200 if args.profile == "tonic-forward" else 1000
     if args.compose_only:
         from modules.showcase_video import compose_movie
         print(compose_movie(args.compose_only.resolve()))
         return
-    settings = {key: getattr(args, key) for key in ("iterations", "num_envs", "seconds", "warmup_seconds", "fps", "speed", "seed", "device")}
+    settings = {key: getattr(args, key) for key in ("iterations", "num_envs", "seconds", "warmup_seconds", "fps", "speed", "seed", "device", "profile")}
     if args.render_only:
         output = args.render_only.resolve()
         settings = json.loads((output / "job.json").read_text(encoding="utf-8"))["settings"]
@@ -153,6 +160,8 @@ def main(argv=None):
             preflight = [sys.executable, "-u", "-X", "faulthandler", "scripts/render_go2_showcase.py",
                          "--check-render", "--output", str(output / "camera_check"), "--seconds", ".08",
                          "--warmup-seconds", "0", "--device", settings["device"], "--seed", str(settings["seed"])]
+            if settings.get("profile") == "tonic-forward":
+                preflight += ["--task", "Izh-CPG-Tonic-Flat-Unitree-Go2-v1"]
             run_logged(preflight, output / "camera_check.log", environment)
             check_metadata = output / "camera_check/metadata.json"
             if not check_metadata.is_file() or json.loads(check_metadata.read_text(encoding="utf-8"))["stage"] != "camera_preflight":
@@ -172,6 +181,11 @@ def main(argv=None):
         write_json(output / "job.json", job)
         for stage in ("before", "after"):
             run_logged(render_command(settings, output, stage), output / (stage + ".log"), environment)
+            diagnosis = diagnose_job(output, stage)
+            write_json(output / stage / "diagnosis.json", diagnosis)
+            print(f"[CPG] {stage}: vx={diagnosis['mean_vx_m_s']:.4f} m/s, "
+                  f"phases valid={diagnosis['all_four_phase_valid_fraction']:.1%}, "
+                  f"contacts={diagnosis['contact_transitions_FL_FR_RL_RR']}", flush=True)
         from modules.showcase_video import compose_movie
         film = compose_movie(output)
         job["status"], job["video"] = "completed", str(film)

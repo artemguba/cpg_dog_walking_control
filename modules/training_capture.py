@@ -27,6 +27,8 @@ def controller_snapshot(env):
             "enable_reflex_network", "enable_exteroception", "observe_cpg_design_parameters",
             "action_scale", "reflex_h_s", "motor_update_period_s", "decimation")
     result = {key: getattr(cfg, key) for key in keys}
+    if getattr(cfg, "cpg_fixed_current", None) is not None:
+        result["cpg_fixed_current"] = cfg.cpg_fixed_current
     result.update(physics_s=cfg.sim.dt, contact_sensor_s=cfg.contact_sensor.update_period,
                   height_scanner_s=cfg.height_scanner.update_period)
     design_keys = ("hip_length", "thigh_length", "calf_length", "convergence_factor", "max_step_length",
@@ -72,6 +74,9 @@ def capture_training(manifest_path, runner_class=None):
             raise ValueError("A positive integer num_learning_iterations is required")
         state.update(status="learning", log_dir=str(log_dir), requested_iterations=requested,
                      initial_iteration=int(runner.current_learning_iteration), controller=controller_snapshot(runner.env))
+        task = getattr(getattr(getattr(runner.env, "unwrapped", runner.env), "spec", None), "id", None)
+        if task is not None:
+            state["task"] = task
         original_act = runner.alg.act
         saved = False
 

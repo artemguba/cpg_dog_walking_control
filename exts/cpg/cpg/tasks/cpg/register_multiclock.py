@@ -20,6 +20,12 @@ def register_multiclock_tasks():
                         "rsl_rl_cfg_entry_point": f"{package}.agents.multiclock_ppo_cfg:MultiClockPPORunnerCfg",
                     },
                 )
+    tonic_id = "Izh-CPG-Tonic-Flat-Unitree-Go2-v1"
+    if tonic_id not in gym.registry:
+        gym.register(id=tonic_id, entry_point=f"{package}.cpg_tonic_env:TonicCPGUnitreeGo2Env",
+            disable_env_checker=True, kwargs={
+                "env_cfg_entry_point": f"{package}.cpg_multiclock_env_cfg:IzhCPGUnitreeGo2TonicFlatEnvCfg",
+                "rsl_rl_cfg_entry_point": f"{package}.agents.multiclock_ppo_cfg:TonicPPORunnerCfg"})
 
 
 register_multiclock_tasks()

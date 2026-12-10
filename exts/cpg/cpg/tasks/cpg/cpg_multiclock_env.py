@@ -66,6 +66,14 @@ class MultiClockCPGUnitreeA1Env(CPGUnitreeA1Env):
             coupling_strength=cfg.cpg_coupling_strength,
             izh_config=cfg.cpg_izh_config,
         )
+        self._cpg_action_count = 12
+        self._fixed_current_action = None
+        if getattr(cfg, "cpg_fixed_current", None) is not None:
+            from modules.drive_probe import current_to_policy_action
+            self._cpg_action_count = 8
+            self._fixed_current_action = current_to_policy_action(cfg.cpg_fixed_current,
+                current_gain=self.cpg._izh.cfg.current_gain, omega_range=self.cpg.cfg.omega_range,
+                action_scale=cfg.action_scale)
         if cfg.enable_reflex_network:
             reflex_steps = cfg.sim.dt * cfg.decimation / cfg.reflex_h_s
             if not math.isclose(reflex_steps, round(reflex_steps), rel_tol=1e-10, abs_tol=1e-10):
@@ -140,13 +148,18 @@ class MultiClockCPGUnitreeA1Env(CPGUnitreeA1Env):
                 )
         self._applies_since_policy = 0
         self._actions = actions.clone()
-        self.cpg.latch_actions(self._actions[:, :12] * self.cfg.action_scale)
+        if self._fixed_current_action is None:
+            cpg_actions = self._actions[:, :12]
+        else:
+            drive = torch.full_like(self._actions[:, :4], self._fixed_current_action)
+            cpg_actions = torch.cat((self._actions[:, :8], drive), dim=1)
+        self.cpg.latch_actions(cpg_actions * self.cfg.action_scale)
 
         # Preserve the published reflex filter's policy-rate update. Its step
         # is separate from neural_h_s and spike_g_s.
         if self.cfg.enable_reflex_network:
             self._reflex_correction = self.reflex.get_adjustments(
-                self._actions[:, 12:] * self.cfg.action_scale
+                self._actions[:, self._cpg_action_count:] * self.cfg.action_scale
             )
         else:
             self._reflex_correction.zero_()

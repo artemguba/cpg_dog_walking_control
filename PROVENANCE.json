@@ -59,6 +59,10 @@
     "tests/test_showcase_diagnostics.py",
     "modules/drive_probe.py",
     "scripts/run_go2_drive_probe.py",
-    "tests/test_drive_probe.py"
+    "tests/test_drive_probe.py",
+    "modules/tonic_locomotion.py",
+    "exts/cpg/cpg/tasks/cpg/cpg_tonic_env.py",
+    "scripts/train_go2_tonic.sh",
+    "tests/test_tonic_locomotion.py"
   ]
 }

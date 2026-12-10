@@ -9,6 +9,8 @@ import unittest
 from unittest.mock import patch
 import torch
 from modules.lab_compat import as_torch
+from modules.cpg import CPGCfg
+from modules.izh_neurons import IzhConfig
 
 
 TASKS = Path(__file__).resolve().parents[1] / "exts/cpg/cpg/tasks/cpg"
@@ -29,6 +31,9 @@ class FakeCPG:
         self.time = torch.zeros(num_envs, device=device)
         self.valid = torch.zeros(num_envs, dtype=torch.bool, device=device)
         self.events = []
+        self.cfg = kwargs.get("config") or CPGCfg()
+        if kwargs.get("backend") == "izh":
+            self._izh = SimpleNamespace(cfg=IzhConfig(), numerical_failure=torch.zeros(num_envs, dtype=torch.bool))
 
     def reset(self, env_ids):
         self.time[env_ids] = 0
@@ -75,6 +80,7 @@ class FakeReflex:
 
     def get_adjustments(self, actions):
         self.calls += 1
+        self.last_actions = actions.clone()
         return torch.full((self.n, 4, 3), .125)
 
 
@@ -138,6 +144,29 @@ def config(**kwargs):
 
 
 class AdapterTests(unittest.TestCase):
+    def test_tonic_controller_has_no_policy_drive_actions_and_keeps_reflex_slots(self):
+        env = Env(config(cpg_backend="izh", cpg_fixed_current=5., enable_reflex_network=True))
+        self.assertEqual((env.cfg.action_space, env.cfg.observation_space), (20, 88))
+        actions = torch.arange(40, dtype=torch.float32).reshape(2, 20) / 100
+        env._pre_physics_step(actions)
+        torch.testing.assert_close(env.cpg.actions[:, :8], actions[:, :8] * .5)
+        torch.testing.assert_close(env.cpg.actions[:, 8:], torch.zeros(2, 4), atol=1e-10, rtol=0)
+        torch.testing.assert_close(env.reflex.last_actions, actions[:, 8:] * .5)
+        torch.testing.assert_close(env._actions, actions)
+        env._apply_action();env._apply_action()
+        env._pre_physics_step(torch.full((2, 20), -100.))
+        torch.testing.assert_close(env.cpg.actions[:, 8:], torch.zeros(2, 4), atol=1e-10, rtol=0)
+
+    def test_fixed_current_requires_izh_and_changes_spaces_only_for_that_mode(self):
+        for bad in (-1., 0., float("nan")):
+            with self.assertRaises(ValueError):
+                CFG_NAMESPACE["configure_multiclock_spaces"](config(cpg_backend="izh", cpg_fixed_current=bad))
+        with self.assertRaises(ValueError):
+            CFG_NAMESPACE["configure_multiclock_spaces"](config(cpg_fixed_current=5.))
+        cfg = config(cpg_backend="izh", cpg_fixed_current=5., enable_reflex_network=False)
+        CFG_NAMESPACE["configure_multiclock_spaces"](cfg)
+        self.assertEqual((cfg.action_space, cfg.observation_space), (8, 76))
+
     def test_first_reset_and_standing_target_before_any_policy_action(self):
         class StandingRobot(FakeRobot):
             def __init__(self, n):

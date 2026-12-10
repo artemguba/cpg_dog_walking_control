@@ -206,6 +206,8 @@ def compose_frame(before_rgb, after_rgb, before, after, before_index, after_inde
     caption = (f"Ижикевич · 8 нейронов · {c['cpg_topology']}     "
                f"h = {c['neural_h_s'] * 1000:g} мс     g = {c['spike_g_s'] * 1000:g} мс     "
                f"Задание: {metadata['speed_m_s']:g} м/с")
+    if c.get("cpg_fixed_current") is not None:
+        caption += f"     I = {c['cpg_fixed_current']:g}"
     draw.text((32, 77), caption, font=font(22), fill=MUTED)
     draw.text((1640, 77), f"t = {before['time_s'][before_index]:.2f} с", font=font(22), fill=TEXT)
     draw_panel(canvas, before_rgb, before, before_index, 32, "ДО ОБУЧЕНИЯ", "Политика перед первым действием этого запуска", COLORS[0], metadata["policy_s"])

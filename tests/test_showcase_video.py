@@ -122,6 +122,8 @@ class ShowcaseClockTests(unittest.TestCase):
                 "scripts.run_go2_showcase.run_logged"
             ) as logged, patch("modules.showcase_video.compose_movie", return_value=output / "film.mp4"), patch(
                 "scripts.run_go2_showcase.subprocess.check_output", return_value="fixture_commit\n"
+            ), patch("scripts.run_go2_showcase.diagnose_job", return_value={"mean_vx_m_s": 0.,
+                "all_four_phase_valid_fraction": 0., "contact_transitions_FL_FR_RL_RR": [0, 0, 0, 0]}
             ):
                 run_showcase(["--render-only", str(output)])
             self.assertEqual(logged.call_count, 2)

@@ -21,6 +21,8 @@ def configure_controller(cfg, snapshot):
     cfg.sim.render_interval = cfg.decimation
     cfg.contact_sensor.update_period = snapshot["contact_sensor_s"]
     cfg.height_scanner.update_period = snapshot["height_scanner_s"]
+    if "hold_standing_until_cpg_valid" in snapshot:
+        cfg.hold_standing_until_cpg_valid = snapshot["hold_standing_until_cpg_valid"]
     cfg.cpg_config = deepcopy(cfg.cpg_config)
     for key, value in snapshot["cpg_design"].items():
         setattr(cfg.cpg_config, key, tuple(value) if isinstance(value, list) else value)
@@ -164,7 +166,8 @@ def record(args):
             raise RuntimeError("The camera returned blank frames. Camera preflight failed.")
 
         columns = {key: [] for key in ("time_s", "spikes", "contacts", "phase", "phase_valid", "vx",
-                   "episode_resets", "numerical_failure", "frame_step")}
+                   "episode_resets", "numerical_failure", "frame_step", "command_valid", "standing_hold",
+                   "actions", "omega", "neural_current", "joint_target", "joint_pos", "root_pos_w")}
         core = base.cpg._izh
         previous = core.spike_count[0].detach().cpu().numpy().copy()
         resets, camera_eye = 0, None
@@ -180,7 +183,12 @@ def record(args):
                 contacts[:] = np.nan  # Returned state follows an automatic reset.
             row = (tick * policy_s, spikes, contacts, base.cpg._theta[0].cpu().numpy().copy(),
                    base.cpg.phase_valid[0].cpu().numpy().copy(), float(as_torch(base._robot.data.root_lin_vel_b)[0, 0]),
-                   resets, bool(core.numerical_failure[0]), tick)
+                   resets, bool(core.numerical_failure[0]), tick, bool(base._command_valid[0]),
+                   bool(base.cfg.hold_standing_until_cpg_valid and not base._command_valid[0]),
+                   base._actions[0].detach().cpu().numpy().copy(), base.cpg._omega[0].cpu().numpy().copy(),
+                   core.current[0].cpu().numpy().copy(), base._processed_actions[0].cpu().numpy().copy(),
+                   as_torch(base._robot.data.joint_pos)[0].cpu().numpy().copy(),
+                   as_torch(base._robot.data.root_pos_w)[0].cpu().numpy().copy())
             for key, value in zip(columns, row):
                 columns[key].append(value)
 
@@ -219,6 +227,7 @@ def record(args):
             "schema": 1, "stage": "camera_preflight" if args.check_render else args.stage,
             "checkpoint": str(checkpoint) if checkpoint else None, "checkpoint_sha256": sha256(checkpoint) if checkpoint else None,
             "controller": controller_snapshot(base), "seed": args.seed, "speed_m_s": args.speed,
+            "hold_standing_until_cpg_valid": bool(base.cfg.hold_standing_until_cpg_valid),
             "policy_s": policy_s, "warmup_s": args.warmup_seconds, "fps": args.fps, "capture_stride": stride,
             "frame_count": frame_count, "resolution": [args.width, args.height], "episode_resets": resets,
             "wall_seconds": time.perf_counter() - started, "video_sha256": sha256(args.output / "robot.mp4"),

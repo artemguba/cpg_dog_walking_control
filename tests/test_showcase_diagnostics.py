@@ -18,6 +18,15 @@ def fixture():
 
 
 class ShowcaseDiagnosticsTests(unittest.TestCase):
+    def test_neural_clock_is_checked_independently_of_spike_presence(self):
+        trace, meta = fixture()
+        trace["neural_time_ms"] = 1000. + trace["time_s"] * 1000.
+        self.assertAlmostEqual(analyse_trace(trace, meta)["neural_clock_max_interval_error_ms"], 0.)
+        trace["neural_time_ms"][:] = 1000.
+        report = analyse_trace(trace, meta)
+        self.assertAlmostEqual(report["neural_clock_max_interval_error_ms"], 20.)
+        self.assertTrue(any("Нейронные часы" in text for text in report["findings"]))
+
     def test_motion_in_telemetry_is_not_diagnosed_as_stationary_body(self):
         trace, meta = fixture()
         trace["vx"][:] = .35

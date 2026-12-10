@@ -58,6 +58,13 @@ def analyse_trace(trace, metadata):
             result[key + "_fraction"] = float(value[usable].mean())
         else:
             result["missing_diagnostics"].append(key)
+    if "neural_time_ms" in trace:
+        neural_time = np.asarray(trace["neural_time_ms"], dtype=float)
+        if neural_time.shape != (n,) or not np.isfinite(neural_time).all():
+            raise ValueError("Invalid neural clock telemetry")
+        same_episode = ~reset_row[1:]
+        clock_errors = np.abs(np.diff(neural_time)[same_episode] - 1000. * np.diff(times)[same_episode])
+        result["neural_clock_max_interval_error_ms"] = float(clock_errors.max()) if len(clock_errors) else None
     for key, width in (("neural_current", 4), ("omega", 4), ("joint_target", 12), ("joint_pos", 12)):
         if key not in trace:
             result["missing_diagnostics"].append(key)
@@ -74,6 +81,8 @@ def analyse_trace(trace, metadata):
 
     if result["numerical_failure_observed"]:
         result["findings"].append("Обнаружен численный сбой CPG; оценивать походку как успешную нельзя.")
+    if result.get("neural_clock_max_interval_error_ms") is not None and result["neural_clock_max_interval_error_ms"] > 1e-3:
+        result["findings"].append("Нейронные часы расходятся с модельным временем между сбросами.")
     if result["mean_abs_vx_m_s"] < .03 and abs(metadata["speed_m_s"]) >= .1:
         result["findings"].append("Скорость мала относительно ненулевого задания; выполнение команды не подтверждено.")
     if result.get("standing_hold_fraction", 0.) > .5:
@@ -105,4 +114,5 @@ def diagnose_job(directory, stage="after", recording_directory=None):
     with np.load(path, allow_pickle=False) as data:
         trace = {key: data[key] for key in data.files}
     return {"scope": "one recorded rollout; descriptive diagnostics, not gait reliability statistics",
+            "probe": metadata.get("probe"),
             "stage": stage, "checkpoint_sha256": expected, **analyse_trace(trace, metadata)}

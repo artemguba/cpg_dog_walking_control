@@ -56,6 +56,9 @@
     "tests/test_training_capture.py",
     "modules/showcase_diagnostics.py",
     "scripts/diagnose_go2_showcase.py",
-    "tests/test_showcase_diagnostics.py"
+    "tests/test_showcase_diagnostics.py",
+    "modules/drive_probe.py",
+    "scripts/run_go2_drive_probe.py",
+    "tests/test_drive_probe.py"
   ]
 }

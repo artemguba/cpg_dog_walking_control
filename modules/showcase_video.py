@@ -220,6 +220,8 @@ def compose_movie(directory):
     if manifest["status"] != "completed":
         raise ValueError("Before/after comparison requires a completed training manifest")
     metas = [json.loads((directory / stage / "metadata.json").read_text(encoding="utf-8")) for stage in ("before", "after")]
+    if any(meta.get("probe") is not None or not meta.get("video_available", True) for meta in metas):
+        raise ValueError("Diagnostic interventions/telemetry-only trials cannot be presented as the original before/after film")
     traces = []
     for stage in ("before", "after"):
         with np.load(directory / stage / "telemetry.npz", allow_pickle=False) as data:

@@ -1,0 +1,44 @@
+{
+  "kind": "supplied_checkpoint_deterministic_mean_parity",
+  "isaac_run": false,
+  "batch_shape": [
+    17,
+    2100
+  ],
+  "action_shape": [
+    17,
+    12
+  ],
+  "max_absolute_error": 0.0,
+  "finite": true,
+  "metadata": {
+    "checkpoint_path": "models/wtw_flat/best_agent.pt",
+    "checkpoint_sha256": "74d09d5f50b740c7f15a4cf2ca5ee49ac8ac7566a7b0bfffcebeb8d8dbf4a6e8",
+    "agent_yaml_path": "models/wtw_flat/params/agent.yaml",
+    "agent_yaml_sha256": "b188fd2a9492e4077dab7fe34db41f4ef1a669d74938a79809afa2b073a276ec",
+    "policy_type": "skrl Gaussian deterministic mean",
+    "architecture": [
+      2100,
+      512,
+      256,
+      128,
+      12
+    ],
+    "hidden_activation": "ELU",
+    "output_activation": "identity",
+    "history_length": 30,
+    "frame_size": 70,
+    "observation_preprocessor": null,
+    "action_preprocessing": "none; original WTW task owns clamp/scale",
+    "device": "cpu",
+    "checkpoint_modules": [
+      "optimizer",
+      "policy",
+      "value"
+    ],
+    "torch_version": "2.12.0+cpu",
+    "safe_loading": "weights_only=True"
+  },
+  "reference": "Original skrl2.1 Gaussian mean path: Linear512/ELU/Linear256/ELU/Linear128/ELU/Linear12 using supplied state dict; no output clipping",
+  "reference_scope": "Functional reconstruction, not execution of installed skrl; original training package was not installed locally"
+}

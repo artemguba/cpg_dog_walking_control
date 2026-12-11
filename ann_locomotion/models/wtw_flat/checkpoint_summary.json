@@ -1,0 +1,93 @@
+{
+  "checkpoint_sha256": "74d09d5f50b740c7f15a4cf2ca5ee49ac8ac7566a7b0bfffcebeb8d8dbf4a6e8",
+  "top_level_keys": [
+    "policy",
+    "value",
+    "optimizer"
+  ],
+  "actor_tensor_shapes": {
+    "log_std_parameter": [
+      12
+    ],
+    "net_container.0.weight": [
+      512,
+      2100
+    ],
+    "net_container.0.bias": [
+      512
+    ],
+    "net_container.2.weight": [
+      256,
+      512
+    ],
+    "net_container.2.bias": [
+      256
+    ],
+    "net_container.4.weight": [
+      128,
+      256
+    ],
+    "net_container.4.bias": [
+      128
+    ],
+    "net_container.6.weight": [
+      12,
+      128
+    ],
+    "net_container.6.bias": [
+      12
+    ]
+  },
+  "critic_tensor_shapes": {
+    "net_container.0.weight": [
+      512,
+      2100
+    ],
+    "net_container.0.bias": [
+      512
+    ],
+    "net_container.2.weight": [
+      256,
+      512
+    ],
+    "net_container.2.bias": [
+      256
+    ],
+    "net_container.4.weight": [
+      128,
+      256
+    ],
+    "net_container.4.bias": [
+      128
+    ],
+    "net_container.6.weight": [
+      1,
+      128
+    ],
+    "net_container.6.bias": [
+      1
+    ]
+  },
+  "architecture": "2100 -> Linear512/ELU -> Linear256/ELU -> Linear128/ELU -> Linear12/identity",
+  "observations_per_frame": 70,
+  "history_length": 30,
+  "observation_preprocessor": null,
+  "value_preprocessor": null,
+  "exact_skrl_version": "not recorded in supplied agent.yaml or checkpoint",
+  "safe_loader_verified": "torch.load(map_location=cpu, weights_only=True) with torch2.12.0+cpu",
+  "zero_input_forward_finite": true,
+  "zero_input_mean_actions": [
+    0.034892737865448,
+    0.01968376338481903,
+    0.03427416831254959,
+    0.04672490060329437,
+    -0.10178066045045853,
+    -0.17423735558986664,
+    0.03541121631860733,
+    0.049520548433065414,
+    -0.031539756804704666,
+    -0.05333036929368973,
+    -0.02214197814464569,
+    -0.05544736981391907
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "updated": "2026-12-11",
+  "models": [
+    {
+      "id": "wtw_flat",
+      "status": "included",
+      "checkpoint": "models/wtw_flat/best_agent.pt",
+      "bytes": 29799605,
+      "sha256": "74d09d5f50b740c7f15a4cf2ca5ee49ac8ac7566a7b0bfffcebeb8d8dbf4a6e8",
+      "task": "Isaac-Velocity-Flat-Unitree-Go2-WTW-v0",
+      "run": "2026-10-21_23-52-34_ppo_torch",
+      "run_timesteps": 72000,
+      "selected_checkpoint_step": null,
+      "architecture": [
+        2100,
+        512,
+        256,
+        128,
+        12
+      ],
+      "observation_frame": 70,
+      "history_length": 30,
+      "gaits": [
+        "trot",
+        "pace",
+        "bound",
+        "pronk"
+      ],
+      "terrain": "plane",
+      "params": [
+        {
+          "path": "models/wtw_flat/params/agent.yaml",
+          "sha256": "b188fd2a9492e4077dab7fe34db41f4ef1a669d74938a79809afa2b073a276ec"
+        },
+        {
+          "path": "models/wtw_flat/params/env.yaml",
+          "sha256": "a172c26fe956af65d83b5fcda69f6d22894336c607f1ab79b2fa1ee19d7b37fb"
+        }
+      ],
+      "provenance": "User-supplied local best_agent.pt; paired supplied YAML names this run. Best step is unknown.",
+      "validation": "CPU safe load and deterministic forward; no fresh Isaac Sim evaluation"
+    },
+    {
+      "id": "flat",
+      "status": "weights_pending_from_ubuntu",
+      "task": "Isaac-Velocity-Flat-Unitree-Go2-v0",
+      "run": "2026-10-21_22-00-42_ppo_torch",
+      "reported_timesteps": 36000
+    },
+    {
+      "id": "rough",
+      "status": "weights_pending_from_ubuntu",
+      "task": "Isaac-Velocity-Rough-Unitree-Go2-v0",
+      "run": "2026-10-23_13-30-00_ppo_torch",
+      "reported_timesteps": 72000
+    },
+    {
+      "id": "stairs",
+      "status": "weights_pending_from_ubuntu",
+      "task": "Isaac-Velocity-Rough-Unitree-Go2-v0",
+      "run": "2026-10-23_17-07-47_ppo_torch",
+      "reported_additional_timesteps": 36000,
+      "parent": "rough"
+    },
+    {
+      "id": "wtw_rough",
+      "status": "reported_by_user_run_not_located",
+      "checkpoint": null,
+      "task": null,
+      "note": "Requires actual checkpoint and matching env/agent YAML. WTW-flat is not relabeled as rough."
+    }
+  ]
+}

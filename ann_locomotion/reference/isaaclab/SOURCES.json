@@ -1,0 +1,39 @@
+{
+  "project": "IsaacLab",
+  "ref": "v3.0.0-beta2",
+  "files": {
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/LICENSE",
+      "sha256": "df351ebfa8af317bf5a9ad83df63a8b68e4f5c04b71f30767cdb27aa434eac62"
+    },
+    "go2_flat_env_cfg.py": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/config/go2/flat_env_cfg.py",
+      "sha256": "3e5f34b8ebf432aec33ecd0d8d8a88fedd08260f5a2a589343c98db03e6e2999"
+    },
+    "go2_rough_env_cfg.py": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/config/go2/rough_env_cfg.py",
+      "sha256": "85fa7e0dc1815b36ef71e74e62bbefaaabcfe07c41f88697ed70918e3bc09838"
+    },
+    "velocity_env_cfg.py": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/velocity_env_cfg.py",
+      "sha256": "d66a129f42c64d05bcba3fb5cb3fc7051c4f1441ff9963e52cbd54659ae9464f"
+    },
+    "skrl_flat_ppo_cfg.yaml": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/config/go2/agents/skrl_flat_ppo_cfg.yaml",
+      "sha256": "feb845e736d9d1d29fe094460eacfe2d459704781be0b6e9444d500dc530839c"
+    },
+    "skrl_rough_ppo_cfg.yaml": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/source/isaaclab_tasks/isaaclab_tasks/manager_based/locomotion/velocity/config/go2/agents/skrl_rough_ppo_cfg.yaml",
+      "sha256": "1990d14af1d68f48ccdf505ff30f929bd512b49217f18c4ec4727917e5c84a5b"
+    },
+    "unitree.py": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/source/isaaclab_assets/isaaclab_assets/robots/unitree.py",
+      "sha256": "a2e14426d635a082cbca8033b1e91cc68637e832dc3d453bc7d3c287a1eb2835"
+    },
+    "rough_terrain.py": {
+      "url": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/v3.0.0-beta2/source/isaaclab/isaaclab/terrains/config/rough.py",
+      "sha256": "286241292927189a511cfb2cb6d3b04c7e370de439b042dddcf51f9e0674cb12"
+    }
+  },
+  "commit": "28a37cecdd433c22d9eabd6a5954add9f13a8951"
+}

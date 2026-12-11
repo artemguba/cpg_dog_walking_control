@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-11",
+  "environment": "Windows, Python 3.12, torch 2.12.0+cpu",
+  "isaac_sim_started": false,
+  "wtw_logic_checks": {"passed": 17, "failed": 0},
+  "checkpoint": {
+    "path": "models/wtw_flat/best_agent.pt",
+    "sha256_verified": true,
+    "safe_load": "torch.load(map_location='cpu', weights_only=True)",
+    "actor_architecture": [2100, 512, 256, 128, 12],
+    "forward_batch": 17,
+    "output_finite": true,
+    "parameter_hashes_verified": true
+  },
+  "collector": {
+    "real_checkpoint_round_trip": "passed",
+    "source_files_unchanged": "passed",
+    "incomplete_240_step_run_excluded": "passed",
+    "all_exported_sizes_and_hashes_match": "passed",
+    "existing_output_not_overwritten": "passed"
+  },
+  "python_sources_compile": true,
+  "launcher_argument_dry_runs": "passed",
+  "limitations": [
+    "No fresh simulation or GPU training was performed here.",
+    "No independent quantitative gait-quality or staircase benchmark is supplied.",
+    "Other training checkpoints remain unavailable locally."
+  ]
+}

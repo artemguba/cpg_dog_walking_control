@@ -1,0 +1,29 @@
+{
+  "package": "Walk These Ways core-method port for Go2",
+  "version": "0.1.1",
+  "isaaclab": "v3.0.0-beta2",
+  "isaacsim": "6.0.0.1",
+  "upstream_commit": "0e7236bdc81ce855cbe3d70345a7899452bdeb1c",
+  "archive_sha256": "c60e707e46492f51a4f16dbce6d916c78b76c0d4377d7fcdff86c01925527749",
+  "validation": "17 CPU checks passed, including pinned author parity and deferred action import. User's Ubuntu smoke succeeded after 0.1.1 startup fix: 32 envs, 10 PPO updates, 240/240 steps, 13.25 seconds training, final checkpoint saved, clean SimulationContext shutdown. Full gait training remains to be evaluated. Unsupported ignored PPO keys random_timesteps and learning_starts removed from the packaged config.",
+  "files": {
+    "go2_wtw/__init__.py": "1b4632cdaf7ee6c504f3106fd506d821a9139583a67f28c51b0ef0281e75b2f8",
+    "go2_wtw/action_factory.py": "1bcfc607a6baa4e70998acc687998f74817bcc234a25065da7b0f965881325eb",
+    "go2_wtw/actions.py": "349c15aba93c4ea0d26d41beb37929eddb1f43298517e789a82ebea9ec4725ac",
+    "go2_wtw/agent_cfg.py": "f9c497063dad216312460ce087ba242c390669f8a86d979e733ef2008c2f5606",
+    "go2_wtw/core.py": "417b165b1c88766145abb9689f8b14c5eee453cb235fe3672e77d66388976a38",
+    "go2_wtw/diagnostics.py": "ca30978dab7f2da2e9ae4bb4c61bff7a9d5842cea30a1c142ba02e60b91f52da",
+    "go2_wtw/env_cfg.py": "e98330edad98cc6d510f3f09ac1d90167bb7f43003c8f13d2895ced2f2032a3f",
+    "go2_wtw/mdp.py": "4dec776a3bb62c60673514ca3a39bf853857e688e3dfe8780479d0bfb45acc0e",
+    "go2_wtw/rewards.py": "218be9b1d7c9c3fe73fb4719394e097a02747f2ebc1f9991cdd71120244892ee",
+    "licenses/legged_gym_BSD.txt": "93213abd7c2b1ad2fc70fe08dab8831c7daa0fba5f4d167c6ed4200c7afad67e",
+    "licenses/rsl_rl_BSD.txt": "6234d0c42436e78326ed2cb9eae339a9674c37154e894f3a9b24f8c3cd4b5ee4",
+    "licenses/WTW_MIT.txt": "7b79b9494fd9097aff83f4a5cbd9421de3ecdf356c0e0179f8f9c93a35b4915d",
+    "PORT_NOTES.txt": "0affa5cba45decfb032fb8da3b74799b2cabb117ae6fc1e7515231ae348ccf77",
+    "README_RU.txt": "1a1f94b22c8c0946d506427682e3c63476dabd02bf8fb7045f6e4ec47db3aba6",
+    "run_wtw.py": "e74be1610a078601bc21324ed28d1bae80a124894fbe0ba5a05e271134c99a81",
+    "self_check.py": "e3ba2bf3f8eda39a44bc1d92a7bc289f863e4ac9c3cdaed9618af563d615c2bc",
+    "tests/upstream_reference.py": "aa8a94645e99f8f3e290741d7e009c1f09bf24eee5d0dadfab44e7c60a6d37e3",
+    "THIRD_PARTY_NOTICES.txt": "64d994db61677b23f9decc092b0bd373518c716228db78ee9c848eb553424509"
+  }
+}

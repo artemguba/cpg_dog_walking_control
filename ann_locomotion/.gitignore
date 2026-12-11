@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+logs/
+*.log
+go2_training_export_*.zip
+.DS_Store
+
+# This verified user-supplied policy is intentionally versioned.
+!/models/wtw_flat/best_agent.pt

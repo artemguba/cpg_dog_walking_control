@@ -1,0 +1,9 @@
+This archive contains components with different ownership and licenses.
+
+Third-party source files retain their original licenses and notices, as
+listed in THIRD_PARTY_NOTICES.md. Those licenses apply to their respective
+files and derivative portions.
+
+No additional license is granted here for the user's trained weights or
+new archive-specific code and documentation. Redistribution permissions
+for those materials are reserved to their rights holders.

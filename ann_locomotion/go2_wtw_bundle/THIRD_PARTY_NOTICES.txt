@@ -1,0 +1,30 @@
+Walk These Ways core-method port for Go2 / Isaac Lab
+
+Upstream project: Walk These Ways: Tuning Robot Control for Generalization
+with Multiplicity of Behavior (Gabriel B. Margolis and Pulkit Agrawal,
+Conference on Robot Learning, 2022).
+https://gmargo11.github.io/walk-these-ways/
+https://github.com/Improbable-AI/walk-these-ways
+Pinned source: 0e7236bdc81ce855cbe3d70345a7899452bdeb1c
+
+Copyright (c) 2022 MIT Improbable AI Lab.
+The original MIT license is reproduced in licenses/WTW_MIT.txt.
+Gait/contact computations and extracted reference-test methods derive from:
+  go1_gym/envs/base/legged_robot.py
+  go1_gym/envs/rewards/corl_rewards.py
+The legged_robot source also retains the legged_gym BSD notice:
+Copyright (c) 2021, ETH Zurich, Nikita Rudin.
+Copyright (c) 2021, NVIDIA CORPORATION & AFFILIATES.
+See licenses/legged_gym_BSD.txt; upstream rsl_rl notice is also included.
+
+New integration files use the installed Isaac Lab v3.0.0-beta2 and skrl;
+their packages, simulator, robot assets and trained models are not bundled.
+The tests/upstream_reference.py computations are extracted unchanged from
+the pinned upstream AST, for CPU comparison only. This test file does not
+import or initialize the old Isaac Gym runtime.
+
+Modifications: new Go2 task and launcher, current backend-array APIs,
+explicit foot ordering, reward timing/composition adapter, observation
+history, current skrl configuration, narrower commands, tests and logging.
+PORT_NOTES.txt records remaining differences from the complete WTW system.
+No association or endorsement by the original authors is implied.

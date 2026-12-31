@@ -42,9 +42,11 @@ class _Plant:
             root_lin_vel_b=torch.zeros(n, 3), root_pos_w=torch.zeros(n, 3),
             root_quat_w=torch.tensor([[1., 0., 0., 0.]]).repeat(n, 1),
             root_ang_vel_b=torch.zeros(n, 3), joint_pos=torch.zeros(n, 12),
-            joint_vel=torch.zeros(n, 12)))
+            joint_vel=torch.zeros(n, 12), default_joint_vel=torch.zeros(n, 12)))
         self.solver_vel = torch.zeros(n, 6)
-        self._robot.root_view = SimpleNamespace(get_root_velocities=lambda: self.solver_vel)
+        self.solver_dof = torch.zeros(n, 12)
+        self._robot.root_view = SimpleNamespace(get_root_velocities=lambda: self.solver_vel,
+                                                get_dof_velocities=lambda: self.solver_dof)
         self._robot.data.body_pos_w = torch.arange(n*15.).reshape(n, 5, 3)
         self._ordered_feet_link_ids = [2, 4, 1, 3]
         self._processed_actions = torch.zeros(n, 12)
@@ -86,7 +88,7 @@ class _Wrapper:
     def observations(self):
         obs = torch.zeros(self.num_envs, 88)
         obs[:, 37:57] = self.unwrapped._actions
-        return {"policy": obs}
+        return {"policy": obs, "critic": obs.clone()}
 
     def reset(self):
         base = self.unwrapped
@@ -249,10 +251,33 @@ def test_real_motion_at_reset_aborts_before_action(tmp_path, component):
     assert not env.actions and not (tmp_path / "trace.npz").exists()
 
 
-def test_stale_observation_never_reaches_actor(tmp_path):
+@pytest.mark.parametrize("group", ["policy", "critic"])
+@pytest.mark.parametrize("component", [0, 2, 18, 29])
+def test_stale_observation_never_reaches_actor(tmp_path, group, component):
+    job = _job(tmp_path)
+    env = _Wrapper(job)
+    obs = env.observations()
+    obs[group][0, component] = .25
+    env.observations = lambda: obs
+    with pytest.raises(RuntimeError, match="Stale velocity"):
+        rollout(env, lambda obs: pytest.fail("actor should not run"), job)
+    assert not env.actions
+
+
+def test_valid_policy_runs_despite_stale_derived_cache(tmp_path):
     job = _job(tmp_path)
     env = _Wrapper(job)
     env.unwrapped._robot.data.root_ang_vel_b[0, 2] = .25
-    with pytest.raises(RuntimeError, match="Stale velocity"):
-        rollout(env, lambda obs: pytest.fail("actor should not run"), job)
+    env.unwrapped._robot.data.joint_vel[0, 1] = -1.
+    result = rollout(env, lambda obs: torch.zeros(3, 20), job)
+    assert result["diagnostics"]["reset_stale_envs"] == 1
+    assert result["diagnostics"]["reset_observations_verified"]
+    assert len(env.actions) == 4
+
+
+def test_bad_joint_reset_is_detected_before_first_action(tmp_path):
+    env = _Wrapper(_job(tmp_path))
+    env.unwrapped.solver_dof[2, 11] = .01
+    with pytest.raises(RuntimeError, match="PhysX joint velocities"):
+        rollout(env, None, _job(tmp_path))
     assert not env.actions

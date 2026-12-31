@@ -2,7 +2,7 @@
 import torch
 
 from modules.lab_compat import as_torch
-from modules.tonic_locomotion import tonic_reward_terms
+from modules.tonic_locomotion import tonic_observation_motion, tonic_reward_terms
 from .cpg_multiclock_env import MultiClockCPGUnitreeA1Env
 
 
@@ -13,6 +13,30 @@ class TonicCPGUnitreeGo2Env(MultiClockCPGUnitreeA1Env):
         super().__init__(cfg, render_mode, **kwargs)
         for key in ("standing_tracking_baseline", "phase_contact_match", "fall_penalty"):
             self._episode_sums[key] = torch.zeros(self.num_envs, device=self.device)
+
+    def _observation_motion(self):
+        linear, angular, gravity, joints = tonic_observation_motion(self._robot)
+        if len(angular) != self.num_envs:
+            raise RuntimeError("PhysX returned an incomplete Go2 batch")
+        # Linear velocity is telemetry only. Keep the 88-channel observation
+        # layout, including subtraction of the joint rest velocity upstream.
+        self._obs_vx = linear[:, 0].mean()
+        self._obs_vx_mae = (linear[:, 0] - self._commands[:, 0]).abs().mean()
+        return angular, gravity, joints
+
+    def _get_observations(self):
+        # RSL-RL may hold the log dict from previous steps until the update.
+        if hasattr(self, "_physics_apply_count"):
+            self.extras["log"] = dict(self.extras.get("log", {}))
+        obs = super()._get_observations()
+        if not hasattr(self, "_physics_apply_count"):
+            return obs
+        if not getattr(self, "_velocity_source_logged", False):
+            print("[CPG] Tonic policy/critic velocities from live PhysX", flush=True)
+            self._velocity_source_logged = True
+        self.extras["log"]["Go2/obs_vx_m_s"] = self._obs_vx
+        self.extras["log"]["Go2/obs_vx_mae_m_s"] = self._obs_vx_mae
+        return obs
 
     def _get_rewards(self):
         reward = super()._get_rewards()

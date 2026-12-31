@@ -97,6 +97,11 @@ class CPGUnitreeA1Env(UnitreeA1Env):
         # Reset and update log
         super()._reset_idx(env_ids)
 
+    def _observation_motion(self):
+        data = self._robot.data
+        return (as_torch(data.root_ang_vel_b).clone(), as_torch(data.projected_gravity_b).clone(),
+                as_torch(data.joint_vel))
+
     def _get_observations(self):
         self._update_commands()
         if self.cfg.eval_mode and self.cfg.eval_scheduled_velocity:
@@ -112,11 +117,12 @@ class CPGUnitreeA1Env(UnitreeA1Env):
         foot_contact_states = torch.max(torch.norm(as_torch(self._contact_sensor.data.net_forces_w_history)[:, :, self._feet_ids, :], dim=-1), dim=1)[0] > 1.0
         foot_contact_states = foot_contact_states.float()
 
+        angular, gravity, joint_vel = self._observation_motion()
         sensory_obs = {
-            "base_ang_vel": as_torch(self._robot.data.root_ang_vel_b).clone(),
-            "base_projected_gravity": as_torch(self._robot.data.projected_gravity_b).clone(),
+            "base_ang_vel": angular,
+            "base_projected_gravity": gravity,
             "joint_pos": as_torch(self._robot.data.joint_pos) - as_torch(self._robot.data.default_joint_pos),
-            "joint_vel": as_torch(self._robot.data.joint_vel) - as_torch(self._robot.data.default_joint_vel),
+            "joint_vel": joint_vel - as_torch(self._robot.data.default_joint_vel),
             "foot_contact_states": foot_contact_states,
             "height_scan": height_data,
         }

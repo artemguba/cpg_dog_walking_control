@@ -20,6 +20,36 @@ TASK = "Izh-CPG-Tonic-Flat-Unitree-Go2-v1"
 DT, DECIMATION = .005, 4
 
 
+def _rest_velocity(articulation, n, has_policy):
+    """Verify rest in the solver before using a body-frame velocity at t=0."""
+    data = articulation.data
+    observed = [as_torch(getattr(data, name)).clone()
+                for name in ("root_lin_vel_b", "root_ang_vel_b")]
+    view = getattr(articulation, "root_view", None)
+    if view is None:
+        view = getattr(articulation, "root_physx_view", None)
+    if not callable(getattr(view, "get_root_velocities", None)):
+        raise RuntimeError("INTELS Go2 requires direct PhysX root velocities to verify reset.")
+    measured = as_torch(view.get_root_velocities()).clone()
+    if tuple(measured.shape) != (n, 6) or not measured.is_floating_point():
+        raise RuntimeError(f"Unexpected PhysX root velocity shape or dtype: {measured.shape}, {measured.dtype}")
+    raw = measured.cpu().numpy()
+    cached = np.concatenate([v.cpu().numpy() for v in observed], axis=1)
+    if not np.isfinite(raw).all() or not np.isfinite(cached).all():
+        raise RuntimeError("Nonfinite velocity after reset")
+    # This protocol starts strictly at rest. Only the zero vector is used
+    # interchangeably in world and body frames. Never zero a nonzero readback.
+    if np.any(raw != 0):
+        raise RuntimeError(f"Go2 not at rest after reset. PhysX max |v|={abs(raw[:, :3]).max()} m/s, "
+                           f"max |omega|={abs(raw[:, 3:]).max()} rad/s. Retry in a fresh Kit with --limit 1.")
+    stale = np.any(cached != raw, axis=1)
+    if stale.any() and has_policy:
+        raise RuntimeError("Stale velocity in reset observations. Refusing to feed the policy. "
+                           "Use a fresh Kit for each cell with --limit 1.")
+    print(f"[INTELS] PhysX reset at rest {n}/{n}, cached velocity differs in {stale.sum()}/{n}", flush=True)
+    return measured, cached, int(stale.sum())
+
+
 def rollout(env, policy, job):
     """Observe the first episode only. Timestamp at the beginning of each physics interval."""
     import torch
@@ -45,8 +75,12 @@ def rollout(env, policy, job):
         if not torch.allclose(base._commands, expected.expand_as(base._commands)):
             raise ValueError("Unexpected commanded velocity")
         robot = base._robot.data
-        start = {k: as_torch(getattr(robot, k)).cpu().numpy().copy() for k in (
-            "root_pos_w", "root_quat_w", "root_lin_vel_b", "root_ang_vel_b", "joint_pos", "joint_vel")}
+        rest, observed_b, stale_count = _rest_velocity(base._robot, n, policy is not None)
+        rest_w = rest.cpu().numpy().copy()
+        start = {k: as_torch(getattr(robot, k)).cpu().numpy().copy() for k in ("root_pos_w", "root_quat_w")}
+        start["root_lin_vel_b"], start["root_ang_vel_b"] = rest_w[:, :3], rest_w[:, 3:]
+        for k in ("joint_pos", "joint_vel"):
+            start[k] = as_torch(getattr(robot, k)).cpu().numpy().copy()
         v0, u0 = (x.cpu().numpy().copy() for x in (core.v, core.u))
         if not all(np.isfinite(x).all() for x in (*start.values(), v0, u0)):
             raise ValueError("Nonfinite initial state")
@@ -62,6 +96,13 @@ def rollout(env, policy, job):
         counts = torch.empty((total, n, 2), dtype=torch.long, device=device)
         raw = torch.empty((steps, *fixed.shape), device=device)
         applied = torch.empty_like(raw)
+        # Bound the extra kinematic recording even when testing a large batch.
+        kin_n = min(n, 4) if job.get("profile") == "smoke" and job["save_traces"] else 0
+        motion = {}
+        if kin_n:
+            for name, width in (("root_pos_w", 3), ("root_quat_w", 4), ("joint_pos", 12),
+                                ("joint_target", 12), ("foot_pos_w", 12), ("foot_target_local", 12)):
+                motion[name] = torch.empty((total, kin_n, width), device=device, dtype=torch.float32)
         stop = torch.full((n,), total, dtype=torch.long, device=device)
         kind = torch.zeros(n, dtype=torch.int8, device=device)
         original = base._apply_action
@@ -72,7 +113,7 @@ def rollout(env, policy, job):
             row = data[frame]
             forces = as_torch(base._contact_sensor.data.net_forces_w)[:, base._feet_ids]
             row[:, :4] = torch.linalg.vector_norm(forces, dim=-1)
-            row[:, 4:6] = as_torch(robot.root_lin_vel_b)[:, :2]
+            row[:, 4:6] = rest[:, :2] if frame == 0 else as_torch(robot.root_lin_vel_b)[:, :2]
             row[:, 6:10] = base.cpg._theta
             row[:, 10] = base.cpg.valid
             row[:, 11] = core.numerical_failure
@@ -80,7 +121,15 @@ def rollout(env, policy, job):
             current[frame] = core.current
             if frame % DECIMATION == 0:
                 applied[frame // DECIMATION] = base._actions
+            if kin_n:
+                for name in ("root_pos_w", "root_quat_w", "joint_pos"):
+                    motion[name][frame] = as_torch(getattr(robot, name))[:kin_n]
+                feet = as_torch(robot.body_pos_w)[:kin_n, base._ordered_feet_link_ids]
+                motion["foot_pos_w"][frame] = feet.reshape(kin_n, 12)
             original()
+            if kin_n:
+                motion["joint_target"][frame] = base._processed_actions[:kin_n]
+                motion["foot_target_local"][frame] = base._foot_position_targets[:kin_n].reshape(kin_n, 12)
             # Capture target validity and any numerical failure before an
             # automatic reset can erase the state of a terminating episode.
             row[:, 11] = torch.maximum(row[:, 11], core.numerical_failure.double())
@@ -122,6 +171,8 @@ def rollout(env, policy, job):
                 Path(job["folder"]) / "trace.npz", time_s=np.arange(frame)*DT, trace=trace,
                 end_frames=stops, ending=np.array(endings), first_episode=relevant,
                 initial_v=v0, initial_u=u0, **{"initial_" + k: v for k, v in start.items()},
+                reset_physx_vel_w=rest_w, reset_observed_vel_b=observed_b,
+                **{"motion_" + k: v[:frame].cpu().numpy() for k, v in motion.items()},
                 command_valid=commands, current=currents, clock_counts=clock_counts,
                 action_raw=raw[:i+1].cpu().numpy(), action_applied=applied[:i+1].cpu().numpy(),
             )
@@ -147,6 +198,8 @@ def rollout(env, policy, job):
         episodes.append(episode)
     return {"episodes": episodes, "diagnostics": {
         "scope": "go2_tonic", "frames": frame, "sample_period_s": DT,
+        "reset_velocity_source": "physx_rest", "reset_stale_envs": stale_count,
+        "motion_envs": kin_n,
         "current_actual": float(currents[0, 0, 0]),
         "initial_state_sha256": hashlib.sha256(v0.tobytes() + u0.tobytes()).hexdigest(),
         "initial_robot_sha256": hashlib.sha256(b"".join(x.tobytes() for x in start.values())).hexdigest(),

@@ -122,6 +122,9 @@ def configure_experimental_go2(cfg):
         if event is not None:
             event.params["asset_cfg"].body_names = "base"
     cfg.cpg_config = deepcopy(cfg.cpg_config)
+    # Go2 hip-to-thigh links extend to the left (+Y) on FL/RL.
+    # Set this on the instance so Isaac Lab also records it in params/env.yaml.
+    cfg.cpg_config.hip_y_left_sign = 1
     cfg.cpg_config.hip_length = 0.0955
     cfg.cpg_config.thigh_length = 0.213
     cfg.cpg_config.calf_length = 0.213

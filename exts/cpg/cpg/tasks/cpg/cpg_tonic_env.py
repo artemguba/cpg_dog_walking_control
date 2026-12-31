@@ -2,7 +2,7 @@
 import torch
 
 from modules.lab_compat import as_torch
-from modules.tonic_locomotion import tonic_observation_motion, tonic_reward_terms
+from modules.tonic_locomotion import tonic_observation_motion, tonic_reward_terms, verify_go2_kinematics
 from .cpg_multiclock_env import MultiClockCPGUnitreeA1Env
 
 
@@ -13,6 +13,14 @@ class TonicCPGUnitreeGo2Env(MultiClockCPGUnitreeA1Env):
         super().__init__(cfg, render_mode, **kwargs)
         for key in ("standing_tracking_baseline", "phase_contact_match", "fall_penalty"):
             self._episode_sums[key] = torch.zeros(self.num_envs, device=self.device)
+
+    def _apply_action(self):
+        # Wait for one physics update so link poses and joints are synchronous.
+        # This counter spans resets. No additional step or policy action is taken.
+        if self._physics_apply_count == 1:
+            verify_go2_kinematics(self.cpg, self._robot.data, self._cpg_joint_indices,
+                                  self._ordered_feet_link_ids)
+        super()._apply_action()
 
     def _observation_motion(self):
         linear, angular, gravity, joints = tonic_observation_motion(self._robot)

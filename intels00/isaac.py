@@ -20,14 +20,15 @@ TASK = "Izh-CPG-Tonic-Flat-Unitree-Go2-v1"
 DT, DECIMATION = .005, 4
 
 
-def _rest_velocity(articulation, n, has_policy):
+def _rest_velocity(articulation, n, obs):
     """Verify rest in the solver before using a body-frame velocity at t=0."""
+    import torch
+    from modules.tonic_locomotion import physx_joint_velocities, physx_view
+
     data = articulation.data
     observed = [as_torch(getattr(data, name)).clone()
                 for name in ("root_lin_vel_b", "root_ang_vel_b")]
-    view = getattr(articulation, "root_view", None)
-    if view is None:
-        view = getattr(articulation, "root_physx_view", None)
+    view = physx_view(articulation)
     if not callable(getattr(view, "get_root_velocities", None)):
         raise RuntimeError("INTELS Go2 requires direct PhysX root velocities to verify reset.")
     measured = as_torch(view.get_root_velocities()).clone()
@@ -43,11 +44,22 @@ def _rest_velocity(articulation, n, has_policy):
         raise RuntimeError(f"Go2 not at rest after reset. PhysX max |v|={abs(raw[:, :3]).max()} m/s, "
                            f"max |omega|={abs(raw[:, 3:]).max()} rad/s. Retry in a fresh Kit with --limit 1.")
     stale = np.any(cached != raw, axis=1)
-    if stale.any() and has_policy:
-        raise RuntimeError("Stale velocity in reset observations. Refusing to feed the policy. "
-                           "Use a fresh Kit for each cell with --limit 1.")
+    # Validate what actually leaves the wrapper, even during a fixed-action
+    # dry run. The old Isaac Lab cache may be stale while both inputs are clean.
+    joints = physx_joint_velocities(articulation)
+    nominal = as_torch(data.default_joint_vel)
+    if joints.shape != (n, 12) or not torch.equal(joints, nominal) or not bool(torch.isfinite(joints).all()):
+        raise RuntimeError("Unexpected PhysX joint velocities at the nominal INTELS reset")
+    expected_dof = joints - nominal
+    for group in ("policy", "critic"):
+        if group not in obs or obs[group].shape != (n, 88):
+            raise RuntimeError(f"Missing or invalid {group} observation at Go2 reset")
+        x = obs[group]
+        if not torch.equal(x[:, :3], measured[:, 3:]) or not torch.equal(x[:, 18:30], expected_dof):
+            raise RuntimeError(f"Stale velocity in {group} reset observation. Refusing to start rollout.")
     print(f"[INTELS] PhysX reset at rest {n}/{n}, cached velocity differs in {stale.sum()}/{n}", flush=True)
-    return measured, cached, int(stale.sum())
+    print(f"[INTELS] Reset policy/critic velocities verified {n}/{n}", flush=True)
+    return measured, cached, int(stale.sum()), joints
 
 
 def rollout(env, policy, job):
@@ -75,12 +87,12 @@ def rollout(env, policy, job):
         if not torch.allclose(base._commands, expected.expand_as(base._commands)):
             raise ValueError("Unexpected commanded velocity")
         robot = base._robot.data
-        rest, observed_b, stale_count = _rest_velocity(base._robot, n, policy is not None)
+        rest, observed_b, stale_count, joints = _rest_velocity(base._robot, n, obs)
         rest_w = rest.cpu().numpy().copy()
         start = {k: as_torch(getattr(robot, k)).cpu().numpy().copy() for k in ("root_pos_w", "root_quat_w")}
         start["root_lin_vel_b"], start["root_ang_vel_b"] = rest_w[:, :3], rest_w[:, 3:]
-        for k in ("joint_pos", "joint_vel"):
-            start[k] = as_torch(getattr(robot, k)).cpu().numpy().copy()
+        start["joint_pos"] = as_torch(robot.joint_pos).cpu().numpy().copy()
+        start["joint_vel"] = joints.cpu().numpy().copy()
         v0, u0 = (x.cpu().numpy().copy() for x in (core.v, core.u))
         if not all(np.isfinite(x).all() for x in (*start.values(), v0, u0)):
             raise ValueError("Nonfinite initial state")
@@ -199,6 +211,7 @@ def rollout(env, policy, job):
     return {"episodes": episodes, "diagnostics": {
         "scope": "go2_tonic", "frames": frame, "sample_period_s": DT,
         "reset_velocity_source": "physx_rest", "reset_stale_envs": stale_count,
+        "reset_observations_verified": True,
         "motion_envs": kin_n,
         "current_actual": float(currents[0, 0, 0]),
         "initial_state_sha256": hashlib.sha256(v0.tobytes() + u0.tobytes()).hexdigest(),

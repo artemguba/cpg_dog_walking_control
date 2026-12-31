@@ -178,9 +178,16 @@ def verify_training_clocks(cfg, job):
     import yaml
 
     sidecar = Path(job["checkpoint"]).parent / "params" / "env.yaml"
+    sign = getattr(getattr(cfg, "cpg_config", None), "hip_y_left_sign", -1)
     if not sidecar.is_file():
+        if sign == 1:
+            raise ValueError("Go2 weights require params/env.yaml to verify hip_y_left_sign.")
         return
     saved = yaml.load(sidecar.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    # Unmarked training runs used the original mirrored hip offsets.
+    trained_sign = (saved.get("cpg_config") or {}).get("hip_y_left_sign", "-1")
+    if float(trained_sign) != sign:
+        raise ValueError("Incompatible hip_y_left_sign in checkpoint. Use weights trained with matching geometry.")
     expected = {
         "cpg_backend": cfg.cpg_backend, "cpg_topology": cfg.cpg_topology,
         "motor_update_period_s": cfg.motor_update_period_s, "decimation": cfg.decimation,

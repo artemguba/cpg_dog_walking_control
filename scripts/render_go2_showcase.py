@@ -26,6 +26,9 @@ def configure_controller(cfg, snapshot):
     if "hold_standing_until_cpg_valid" in snapshot:
         cfg.hold_standing_until_cpg_valid = snapshot["hold_standing_until_cpg_valid"]
     cfg.cpg_config = deepcopy(cfg.cpg_config)
+    # A legacy manifest predates the physical Go2 hip convention.
+    if snapshot["cpg_design"].get("hip_y_left_sign", -1) != cfg.cpg_config.hip_y_left_sign:
+        raise ValueError("Incompatible hip_y_left_sign in training manifest. Use its original code revision.")
     for key, value in snapshot["cpg_design"].items():
         setattr(cfg.cpg_config, key, tuple(value) if isinstance(value, list) else value)
     if snapshot["izh_config"] is not None:

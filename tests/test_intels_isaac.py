@@ -43,6 +43,12 @@ class _Plant:
             root_quat_w=torch.tensor([[1., 0., 0., 0.]]).repeat(n, 1),
             root_ang_vel_b=torch.zeros(n, 3), joint_pos=torch.zeros(n, 12),
             joint_vel=torch.zeros(n, 12)))
+        self.solver_vel = torch.zeros(n, 6)
+        self._robot.root_view = SimpleNamespace(get_root_velocities=lambda: self.solver_vel)
+        self._robot.data.body_pos_w = torch.arange(n*15.).reshape(n, 5, 3)
+        self._ordered_feet_link_ids = [2, 4, 1, 3]
+        self._processed_actions = torch.zeros(n, 12)
+        self._foot_position_targets = torch.zeros(n, 4, 3)
         self._actions = torch.zeros(n, 20)
         self._commands = torch.zeros(n, 3)
         self._commands[:, 0] = job["speed"]
@@ -58,6 +64,8 @@ class _Plant:
 
     def _apply_action(self):
         self.callbacks += 1
+        self._processed_actions.fill_(self.callbacks)
+        self._foot_position_targets.fill_(self.callbacks / 100)
         self._command_valid.copy_(self.cpg.valid)
         self.cpg.advance(self.physics_dt)
         self._contact_sensor.data.net_forces_w[:, self._feet_ids, 2] = (
@@ -205,3 +213,46 @@ def test_tonic_policy_reflex_slots_and_action_feedback_are_untouched(tmp_path):
         torch.testing.assert_close(obs[:, 37:57], actions)
     for received in env.actions:
         torch.testing.assert_close(received, actions)
+
+
+def test_stale_first_frame_uses_only_verified_physx_rest_and_keeps_raw_values(tmp_path):
+    job = _job(tmp_path, profile="smoke", num_envs=5, save_traces=True)
+    clean = rollout(_Wrapper(job), None, job)
+    env = _Wrapper(job)
+    plant = env.unwrapped
+    plant._robot.data.root_lin_vel_b[1, 0] = -.27
+    plant._robot.data.root_ang_vel_b[4, 2] = 1.14
+    result = rollout(env, None, job)
+    diag = result["diagnostics"]
+    assert diag["reset_stale_envs"] == 2 and diag["motion_envs"] == 4
+    assert diag["initial_robot_sha256"] == clean["diagnostics"]["initial_robot_sha256"]
+    with np.load(tmp_path / "trace.npz", allow_pickle=False) as t:
+        assert not t["reset_physx_vel_w"].any()
+        assert t["reset_observed_vel_b"][1, 0] == pytest.approx(-.27)
+        assert t["reset_observed_vel_b"][4, 5] == pytest.approx(1.14)
+        assert not t["initial_root_lin_vel_b"].any() and not t["initial_root_ang_vel_b"].any()
+        assert not t["trace"][0, :, 4:6].any()
+        np.testing.assert_allclose(t["trace"][1, :, 4], .01)
+        assert t["motion_joint_pos"].shape == (16, 4, 12)
+        np.testing.assert_allclose(t["motion_joint_target"][:, 2, 1], np.arange(1, 17))
+        np.testing.assert_allclose(t["motion_foot_pos_w"][0, 0, :3], [6, 7, 8])
+        np.testing.assert_allclose(t["motion_foot_target_local"][0], .01)
+
+
+@pytest.mark.parametrize("component", [0, 2, 3, 5])
+def test_real_motion_at_reset_aborts_before_action(tmp_path, component):
+    job = _job(tmp_path, save_traces=True)
+    env = _Wrapper(job)
+    env.unwrapped.solver_vel[0, component] = 1e-10
+    with pytest.raises(RuntimeError, match="not at rest"):
+        rollout(env, None, job)
+    assert not env.actions and not (tmp_path / "trace.npz").exists()
+
+
+def test_stale_observation_never_reaches_actor(tmp_path):
+    job = _job(tmp_path)
+    env = _Wrapper(job)
+    env.unwrapped._robot.data.root_ang_vel_b[0, 2] = .25
+    with pytest.raises(RuntimeError, match="Stale velocity"):
+        rollout(env, lambda obs: pytest.fail("actor should not run"), job)
+    assert not env.actions

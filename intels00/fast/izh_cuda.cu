@@ -300,3 +300,92 @@ extern "C" KERNEL void izh_run(
         }
     }
 }
+
+// Advance the *live* controller for one aligned physics interval. Both ends
+// must be delivery boundaries, so there is no pending queue across calls.
+// The Go2 training profile uses 100 steps and delivery_stride=2. dt holds
+// one [seconds, ms, mid_decay, syn_decay] row, trace_decay, and the LUT base.
+extern "C" KERNEL void izh_step(
+    int n, int steps, int delivery_stride, const float *weights, const double *dt,
+    float *v, float *u, float *syn, float *trace, const float *current,
+    float *r, float *dr, float *ddr, const float *mu, double *now_ms,
+    double *last, double *onset, double *period, long long *spikes, long long *bursts) {
+#if defined(__CUDACC__)
+    const int env = (blockIdx.x * blockDim.x + threadIdx.x) / 8;
+    if (env >= n) return;
+    const int first = threadIdx.x & 7;
+    const unsigned mask = 0xffu << (threadIdx.x & 24u);
+    constexpr int width = 1;
+    {
+#else
+    constexpr int first = 0, width = 8;
+    #if defined(_OPENMP)
+    #pragma omp parallel for schedule(static)
+    #endif
+    for (int env = 0; env < n; ++env) {
+#endif
+        double now = now_ms[env];
+        Lane state[width];
+        float tr[width];
+        int spike_delta[width]{}, burst_delta[width]{};
+        for (int i = 0; i < width; ++i) {
+            const Tick k = 8LL*env + first + i, leg = k/2;
+            // Only A cells own (and access) the four shared burst histories.
+            state[i] = Lane{v[k], u[k], current[leg], syn[k], r[k], dr[k], ddr[k], mu[k],
+                            0, false, last[k], (k & 1) ? no_spike() : onset[leg],
+                            (k & 1) ? no_period() : period[leg]};
+            tr[i] = trace[k];
+        }
+        constexpr unsigned base = 8;
+        bool overflow = steps <= 0 || delivery_stride <= 0 || steps % delivery_stride != 0
+                        || dt[5] != static_cast<double>(base);
+        const int length = overflow ? 0 : steps;
+        int remaining = delivery_stride;
+        for (int t = 0; t < length; ++t) {
+            now += dt[1];
+            for (int i = 0; i < width; ++i) {
+                Lane &p = state[i];
+                const int queued = p.pending;
+                integrate(p, dt, now);
+                const int fired = p.pending - queued;
+                spike_delta[i] += fired;
+                burst_delta[i] += fired && p.onset == now;
+                tr[i] = tr[i] * static_cast<float>(dt[4]) + static_cast<float>(fired);
+            }
+            if (--remaining == 0) {
+#if defined(__CUDACC__)
+                deliver(state[0], weights, first, mask, overflow, base);
+#else
+                deliver(state, weights, overflow, base);
+#endif
+                remaining = delivery_stride;
+            }
+        }
+#if defined(__CUDACC__)
+        overflow = __any_sync(mask, overflow);
+        #if defined(__CUDA_ARCH__)
+        // Every lane must have read its row's initial clock before lane 0 writes.
+        __syncwarp(mask);
+        #endif
+#endif
+        if (first == 0) now_ms[env] = now;
+        for (int i = 0; i < width; ++i) {
+            const Tick k = 8LL*env + first + i, leg = k/2;
+            const Lane &p = state[i];
+            v[k] = (overflow || p.failed) ? static_cast<float>(no_period()) : p.v;
+            u[k] = p.u;
+            syn[k] = p.syn;
+            trace[k] = tr[i];
+            r[k] = p.r;
+            dr[k] = p.dr;
+            ddr[k] = p.ddr;
+            last[k] = p.last;
+            spikes[k] += spike_delta[i];
+            if (!(k & 1)) {
+                onset[leg] = p.onset;
+                period[leg] = p.period;
+                bursts[leg] += burst_delta[i];
+            }
+        }
+    }
+}

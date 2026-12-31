@@ -10,18 +10,20 @@ import tempfile
 SOURCE = Path(__file__).with_name("izh_cuda.cu")
 I, L, P, S, U, Z = C.c_int, C.c_longlong, C.c_void_p, C.c_char_p, C.c_uint, C.c_size_t
 ABI = (I, I, L, L, L, L, P, P, P, P, P, P)
+# n, substeps, delivery stride, then 17 tensor pointers for a live frame.
+_ABIS = {"izh_run": ABI, "izh_step": (I, I, I) + (P,) * 17}
 
 
-@lru_cache(maxsize=1)
-def _cpu():
+@lru_cache(maxsize=2)
+def _cpu(symbol="izh_run"):
     # Build once per process, not in the repository or a shared writable cache.
     with tempfile.TemporaryDirectory(prefix="izh_intels_") as folder:
         so = Path(folder) / "host.so"
         subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-x", "c++", "-O3",
                         "-DIZH_TORCH_LUT=1", "-ffp-contract=off", "-fno-fast-math", "-fopenmp", "-shared",
                         "-fPIC", str(SOURCE), "-o", str(so)], check=True)
-        run = C.CDLL(str(so)).izh_run
-        run.argtypes, run.restype = ABI, None
+        run = getattr(C.CDLL(str(so)), symbol)
+        run.argtypes, run.restype = _ABIS[symbol], None
         return run
 
 
@@ -100,22 +102,22 @@ def _check(code):
 
 
 @lru_cache(maxsize=None)
-def _load(arch, context):
+def _load(arch, context, symbol):
     # The driver owns the loaded module until destruction of its context.
     module, fn = P(), P()
     _check(_driver().cuModuleLoadData(C.byref(module), compile_cuda(arch)))
-    _check(_driver().cuModuleGetFunction(C.byref(fn), module, b"izh_run"))
+    _check(_driver().cuModuleGetFunction(C.byref(fn), module, symbol.encode()))
     return fn
 
 
-def _function(device):
+def _function(device, symbol="izh_run"):
     import torch
     major, minor = torch.cuda.get_device_capability(device)
     ctx = P()
     _check(_driver().cuCtxGetCurrent(C.byref(ctx)))
     if not ctx.value:
         raise RuntimeError("PyTorch has no current CUDA context")
-    return _load(10 * major + minor, ctx.value)
+    return _load(10 * major + minor, ctx.value, symbol)
 
 
 def warmup(engine, device):
@@ -131,21 +133,23 @@ def warmup(engine, device):
         raise ValueError(f"{engine} cannot run on {device}. Use cpp on cpu or cuda on cuda:0.")
 
 
-def launch(engine, sizes, tensors):
+def launch(engine, sizes, tensors, *, symbol="izh_run"):
     import torch
     args = (*sizes, *(x.data_ptr() for x in tensors))
+    abi = _ABIS[symbol]
+    if len(args) != len(abi):
+        raise ValueError(f"Bad argument count for {symbol}")
     if engine == "cpp":
-        _cpu()(*args)
+        _cpu(symbol)(*args)
         return
     device = tensors[0].device
     with torch.cuda.device(device):
         stream = torch.cuda.current_stream(device)
-        kernel = _function(device)
-        values = [tp(v) for tp, v in zip(ABI, args, strict=True)]
+        kernel = _function(device, symbol)
+        values = [tp(v) for tp, v in zip(abi, args, strict=True)]
         pointers = (P * len(values))(*(C.addressof(v) for v in values))
         # One warp per block distributes small batches across more SMs.
         _check(_driver().cuLaunchKernel(kernel, (sizes[0]+3)//4, 1, 1, 32, 1, 1,
                                         0, stream.cuda_stream, pointers, None))
         for tensor in tensors:
             tensor.record_stream(stream)
-

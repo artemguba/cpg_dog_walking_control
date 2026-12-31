@@ -180,6 +180,7 @@ class IzhCPGUnitreeGo2TonicFlatEnvCfg(IzhCPGUnitreeGo2FlatEnvCfg):
     This changes the training problem and requires new 88-input/20-output weights.
     """
     cpg_fixed_current: float | None = 5.0
+    tonic_live_cpg: bool = False  # opt-in, serialized in params/env.yaml
     tonic_contact_reward_scale: float = .3
     tonic_fall_penalty: float = 2.0
 

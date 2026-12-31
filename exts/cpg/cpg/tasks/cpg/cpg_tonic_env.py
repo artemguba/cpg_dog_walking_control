@@ -11,6 +11,15 @@ class TonicCPGUnitreeGo2Env(MultiClockCPGUnitreeA1Env):
         if cfg.cpg_backend != "izh" or cfg.cpg_fixed_current is None:
             raise ValueError("The tonic task requires a fixed-current Izh controller")
         super().__init__(cfg, render_mode, **kwargs)
+        if getattr(cfg, "tonic_live_cpg", False):
+            from intels00.fast.live import enable_live, verify_live
+            if (self.physics_dt != .005 or cfg.decimation != 4 or cfg.cpg_fixed_current != 5.
+                    or cfg.action_scale != .5 or cfg.cpg_config.hip_y_left_sign != 1):
+                raise ValueError("Live CPG requires the corrected tonic Go2 training configuration")
+            print("[INTELS] Checking live CUDA against PyTorch before PPO", flush=True)
+            verify_live(self.cpg)
+            enable_live(self.cpg)
+            print("[INTELS] Stateful CUDA enabled for tonic Go2 PPO", flush=True)
         for key in ("standing_tracking_baseline", "phase_contact_match", "fall_penalty"):
             self._episode_sums[key] = torch.zeros(self.num_envs, device=self.device)
 

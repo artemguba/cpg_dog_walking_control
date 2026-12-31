@@ -15,7 +15,7 @@ def test_nvrtc_cubin_without_cuda_driver(arch):
     except RuntimeError as err:
         pytest.skip(str(err))
     image = compile_cuda(arch)
-    assert image.startswith(b"\x7fELF") and b"izh_run" in image
+    assert image.startswith(b"\x7fELF") and b"izh_run" in image and b"izh_step" in image
 
 
 @pytest.mark.parametrize("lookup", [0, 1])

@@ -11,8 +11,10 @@
 
 namespace host {
 #define izh_run host_run
+#define izh_step host_step
 #include "../intels00/fast/izh_cuda.cu"
 #undef izh_run
+#undef izh_step
 #undef FN
 #undef KERNEL
 }
@@ -126,7 +128,94 @@ static void check(int n, int frames, int base) {
     if (!force_overflow) assert(partial);
 }
 
+// Compare all live state after repeated 5 ms callbacks, including a partial
+// reset in the second block. The eight lanes must share one row's clock.
+static void check_live() {
+    constexpr int n=7, base=8;
+    struct State {
+        std::array<float, 8*n> v{}, u{}, syn{}, trace{}, r{}, dr{}, ddr{}, mu{};
+        std::array<float, 4*n> current{};
+        std::array<double, n> now{};
+        std::array<double, 8*n> last{};
+        std::array<double, 4*n> onset{}, period{};
+        std::array<long long, 8*n> spikes{};
+        std::array<long long, 4*n> bursts{};
+    } cpu, gpu;
+    const double dt[] = {.00005, .05, std::exp(-.05f/40.f), std::exp(-.05f/20.f),
+                         std::exp(-.05f/30.f), base};
+    std::vector<float> w(64+8*base*base*base*base, 0.f);
+    for (int i=0; i<8; ++i) {
+        w[8*i+(i^1)] = 1.f;
+        w[8*i+(i+2)%8] = .1f;
+        for (int k=0; k<base*base*base*base; ++k) {
+            int digits=k;
+            for (int j=0; j<8; j+=2, digits/=base)
+                w[64+8*k+i] += (digits%base)*(w[8*i+j]+w[8*i+j+1]);
+        }
+    }
+    auto reset = [](State &s, int env) {
+        s.now[env] = 0.;
+        for (int k=8*env; k<8*env+8; ++k) {
+            s.v[k] = -65.f+.1f*k;
+            s.u[k] = .2f*s.v[k];
+            s.r[k] = 1.5f;
+            s.dr[k] = s.ddr[k] = s.syn[k] = s.trace[k] = 0.f;
+            s.last[k] = s.onset[k/2] = -std::numeric_limits<double>::infinity();
+            s.period[k/2] = std::numeric_limits<double>::quiet_NaN();
+            s.spikes[k] = s.bursts[k/2] = 0;
+        }
+    };
+    auto run = [&](int stride) {
+        auto call = [&](auto fn, State &s) {
+            fn(n, 100, stride, w.data(), dt, s.v.data(), s.u.data(), s.syn.data(),
+               s.trace.data(), s.current.data(), s.r.data(), s.dr.data(), s.ddr.data(),
+               s.mu.data(), s.now.data(), s.last.data(), s.onset.data(), s.period.data(),
+               s.spikes.data(), s.bursts.data());
+        };
+        call(host::host_step, cpu);
+        for (unsigned b=0; b<(n+3)/4; ++b) {
+            std::vector<std::jthread> threads;
+            for (unsigned t=0; t<32; ++t) threads.emplace_back([&, t] {
+                warp::threadIdx.x = t;
+                warp::blockIdx.x = b;
+                call(warp::izh_step, gpu);
+            });
+        }
+    };
+    for (int f=0; f<50; ++f) {
+        for (State *s : {&cpu, &gpu}) {
+            if (!f) for (int env=0; env<n; ++env) reset(*s, env);
+            if (f==34) reset(*s, 5);
+            for (int k=0; k<8*n; ++k) {
+                s->mu[k] = 1.3f+.01f*((k+f/4)%50);
+                s->current[k/2] = 5.f+.05f*((k/2+f/4)%17);
+            }
+        }
+        run(2);
+        assert(cpu.v==gpu.v && cpu.u==gpu.u && cpu.syn==gpu.syn && cpu.trace==gpu.trace);
+        assert(cpu.r==gpu.r && cpu.dr==gpu.dr && cpu.ddr==gpu.ddr);
+        assert(cpu.now==gpu.now && cpu.last==gpu.last && cpu.onset==gpu.onset);
+        assert(cpu.spikes==gpu.spikes && cpu.bursts==gpu.bursts);
+        for (int i=0; i<4*n; ++i)
+            assert(cpu.period[i]==gpu.period[i] ||
+                   (std::isnan(cpu.period[i]) && std::isnan(gpu.period[i])));
+    }
+    assert(gpu.now[5]<gpu.now[6] && gpu.spikes[0] && gpu.spikes[1] && gpu.bursts[0]);
+    cpu.u[19] = gpu.u[19] = std::numeric_limits<float>::quiet_NaN();
+    run(2);
+    for (int i=0; i<8*n; ++i) assert(std::isnan(gpu.v[i]) == (i==19));
+#if IZH_TORCH_LUT
+    // Deliberately exceed the count radix. Every lane in the row must fail.
+    reset(cpu, 2);
+    reset(gpu, 2);
+    cpu.current[8] = gpu.current[8] = 1.e6f;
+    run(10);
+    for (int i=0; i<8*n; ++i) assert(std::isnan(gpu.v[i]) == (i/8==2));
+#endif
+}
+
 int main() {
     check(7, 120, 8);  // all four subgroups, then a short final block
     check(1, 3, 2);    // just eight active lanes; intentionally exceed LUT
+    check_live();
 }

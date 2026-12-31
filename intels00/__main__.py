@@ -18,6 +18,10 @@ from .storage import make_job, read_cell, read_json, write_cell, write_json
 def parser():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("--mode", choices=("isaac", "neural"), default="isaac")
+    p.add_argument("--engine", choices=("native", "cuda", "cpp"), default="native",
+                   help="native PyTorch, CUDA C++ (GPU) or C++ (neural CPU test)")
+    p.add_argument("--verify-reset", action="store_true", help="Audit true PhysX velocities in fixed-action Isaac")
+    p.add_argument("--plan-dir", type=Path, help="Fast neural writes controller plans. Fast Isaac reads matching plans.")
     p.add_argument("--profile", choices=PROFILES, default="smoke")
     p.add_argument("--output", type=Path)
     p.add_argument("--topologies", nargs="+", choices=GRAPHS)
@@ -46,6 +50,7 @@ def parser():
 
 def provenance(spec):
     files = sorted(path for root in ("intels00", "modules", "exts/cpg/cpg") for path in (ROOT / root).rglob("*.py"))
+    files.append(ROOT / "intels00/fast/izh_cuda.cu")
     files.extend([ROOT / "scripts/run_go2_hg_sweep.py", ROOT / "scripts/run_intels00.sh"])
     sha = hashlib.sha256()
     for path in files:
@@ -116,7 +121,10 @@ def execute(args, spec, out):
                 raise RuntimeError("Isaac exited before all queued cells finished. See the first Kit error.")
             work.unlink()
         elif todo:
-            from .neural import run_neural
+            if spec.get("engine", "native") == "native":
+                from .neural import run_neural
+            else:
+                from .fast.offline import run_fast as run_neural
             for job in todo:
                 t = time.monotonic()
                 result = run_neural(job)
@@ -141,7 +149,8 @@ def main(argv=None):
             return
         if args.summarize and not args.output:
             p.error("--summarize requires --output")
-        out = (args.output or ROOT / "results/intels00" / f"{args.mode}_{args.profile}").resolve()
+        suffix = ("_" + args.engine if args.engine != "native" else "_audit" if args.verify_reset else "")
+        out = (args.output or ROOT / "results/intels00" / f"{args.mode}_{args.profile}{suffix}").resolve()
         if not args.summarize:
             out.mkdir(parents=True, exist_ok=True)
         with (out / ".lock").open("a") as lock:

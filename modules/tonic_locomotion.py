@@ -69,6 +69,47 @@ def tonic_observation_motion(robot):
             _body_frame(q, gravity), joints)
 
 
+@torch.no_grad()
+def verify_go2_kinematics(cpg, data, joint_ids, foot_ids):
+    """Check one live Go2 frame after a physics tick, without moving the robot.
+
+    Compare FK of *measured* joints to the four measured foot origins. Comparing
+    post-reflex joints to a pre-reflex target would measure a different quantity.
+    Inputs use Isaac Lab 3 xyzw quaternions and the named articulation indices.
+    """
+    base = as_torch(data.root_pos_w)[:4]
+    n = len(base)
+    feet = as_torch(data.body_pos_w)[:n, foot_ids]
+    quaternion = as_torch(data.root_quat_w)[:n].repeat_interleave(4, dim=0)
+    local = _body_frame(quaternion, (feet - base[:, None]).reshape(-1, 3)).reshape(n, 4, 3)
+    # Go2 base -> hip origins, FL FR RL RR. The lateral hip -> thigh
+    # displacement (+/- 95.5 mm) is already included by the controller FK.
+    hips = base.new_tensor([[.1934, .0465, 0.], [.1934, -.0465, 0.],
+                            [-.1934, .0465, 0.], [-.1934, -.0465, 0.]])
+    joints = as_torch(data.joint_pos)[:n, joint_ids].reshape(n, 3, 4).transpose(1, 2)
+    fk = cpg.compute_forward_kinematics(joints)
+    error = torch.linalg.vector_norm(local - hips - fk, dim=-1).max()
+
+    # Fixed-action rollouts have no lateral drive. Probe both directions
+    # analytically without changing the CPG, episode, reflex or motor targets.
+    nominal_y = base.new_tensor([.0955, -.0955, .0955, -.0955])
+    goals = base.new_zeros((2, 4, 3))
+    goals[:, :, 1] = nominal_y + base.new_tensor([[-.03], [.03]])
+    goals[:, :, 2] = -.30
+    recovered = cpg.compute_forward_kinematics(cpg.compute_inverse_kinematics(goals))
+    probe = torch.linalg.vector_norm(recovered - goals, dim=-1).max()
+    # Also check the generator, since an FK/IK pair can share a sign error.
+    radius = cpg._r[:n, :, 1]
+    lo, hi = cpg.cfg.mu_range
+    dy = cpg.cfg.max_step_length * (2 * (radius - lo) / (hi - lo) - 1) * torch.cos(cpg._theta[:n])
+    offset = (cpg.foot_positions()[:n, :, 1] - dy - nominal_y).abs().max()
+    if not bool((error < 5e-4) & (probe < 1e-5) & (offset < 1e-5)):
+        raise RuntimeError(f"Go2 foot geometry mismatch (m): FK={error.item():.6g}, "
+                           f"lateral IK={probe.item():.6g}, CPG offset={offset.item():.6g}")
+    print(f"[CPG] Go2 foot geometry verified (FL FR RL RR, +Y left): "
+          f"max FK error {error.item() * 1000:.4f} mm, lateral IK +/-30 mm OK", flush=True)
+
+
 def tonic_reward_terms(commands, contacts, phase, phase_valid, terminated, *, dt,
                        linear_scale, yaw_scale, contact_scale, fall_penalty):
     # The inherited exponential tracking reward pays a stationary robot.

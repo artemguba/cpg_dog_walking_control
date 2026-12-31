@@ -31,7 +31,7 @@ def controller_snapshot(env):
         result["cpg_fixed_current"] = cfg.cpg_fixed_current
     result.update(physics_s=cfg.sim.dt, contact_sensor_s=cfg.contact_sensor.update_period,
                   height_scanner_s=cfg.height_scanner.update_period)
-    design_keys = ("hip_length", "thigh_length", "calf_length", "convergence_factor", "max_step_length",
+    design_keys = ("hip_y_left_sign", "hip_length", "thigh_length", "calf_length", "convergence_factor", "max_step_length",
                    "ground_clearance_range", "ground_penetration_range", "robot_height_range",
                    "mu_range", "omega_range", "use_fixed_initialization", "fixed_ground_clearance",
                    "fixed_ground_penetration", "fixed_robot_height")

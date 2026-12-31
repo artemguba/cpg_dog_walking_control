@@ -4,6 +4,9 @@ import torch
 
 class CPGCfg:
     # Offsets
+    # Keep the published A1 controller's convention for existing policies.
+    # Go2 explicitly selects +1 (body +Y is left) in its asset configuration.
+    hip_y_left_sign = -1
     hip_length = 0.0838
     thigh_length = 0.213
     calf_length = 0.213
@@ -43,6 +46,11 @@ class CPG:
         self.dt = dt
 
         self.cfg = config
+        left = config.hip_y_left_sign
+        if left not in (-1, 1):
+            raise ValueError("hip_y_left_sign must be -1 or +1")
+        # Signed offsets from each hip axis, in FL, FR, RL, RR order.
+        self._hip_y_signs = torch.tensor([left, -left, left, -left], device=device, dtype=torch.float)
 
         # Design parameters
         self._ground_clearance = torch.zeros(num_envs, 1, dtype=torch.float, device=self.device, requires_grad=False)
@@ -108,11 +116,17 @@ class CPG:
             self._ground_penetration[env_ids] = self.cfg.fixed_ground_penetration
             self._robot_height[env_ids] = self.cfg.fixed_robot_height
 
+    def _hip_y_offset(self, like):
+        return self._hip_y_signs.to(dtype=like.dtype) * self.cfg.hip_length
+
     def map_foot_positions(self, actions):
         # Update oscillator states
         self.update_oscillator_states(actions)
 
-        # Map oscillator states to foot positions - pattern formation layer
+        return self._current_foot_positions()
+
+    def _current_foot_positions(self):
+        """Hip-relative targets in body axes. The lateral action is a displacement."""
         fr = 2 * (self._r - self.cfg.mu_range[0]) / (self.cfg.mu_range[1] - self.cfg.mu_range[0]) - 1
 
         x = -self.cfg.max_step_length * fr[:, :, 0] * torch.cos(self._theta)
@@ -121,9 +135,7 @@ class CPG:
         ground_distance = torch.where(torch.sin(self._theta) > 0, self._ground_clearance, self._ground_penetration)
         z = -self._robot_height + ground_distance * torch.sin(self._theta)
 
-        # Incorporate offsets
-        y[:, (0, 2)] -= self.cfg.hip_length
-        y[:, (1, 3)] += self.cfg.hip_length
+        y = y + self._hip_y_offset(y)
 
         return torch.stack((x, y, z), dim=2)
 
@@ -177,15 +189,14 @@ class CPG:
         D = (y**2 + (-z) ** 2 - hip_len**2 + (-x) ** 2 - thigh_len**2 - calf_len**2) / (2 * calf_len * thigh_len)
         D = torch.clamp(D, -1.0, 1.0)
 
-        side_sign = torch.ones_like(x)
-        side_sign[:, (0, 2)] *= -1
+        hip_y = self._hip_y_offset(x)
 
         calf_angle = torch.atan2(-torch.sqrt(1 - D**2), D)
         sqrt_component = y**2 + (-z) ** 2 - hip_len**2
 
         sqrt_component = torch.where(sqrt_component < 0.0, 0.0, sqrt_component)
 
-        hip_angle = -torch.atan2(z, y) - torch.atan2(torch.sqrt(sqrt_component), side_sign * hip_len)
+        hip_angle = -torch.atan2(z, y) - torch.atan2(torch.sqrt(sqrt_component), hip_y)
         thigh_angle = torch.atan2(-x, torch.sqrt(sqrt_component)) - torch.atan2(
             calf_len * torch.sin(calf_angle), thigh_len + calf_len * torch.cos(calf_angle)
         )
@@ -193,7 +204,6 @@ class CPG:
         return torch.stack([-hip_angle, thigh_angle, calf_angle], dim=2)
 
     def compute_forward_kinematics(self, joint_angles):
-        hip_len = self.cfg.hip_length
         thigh_len = self.cfg.thigh_length
         calf_len = self.cfg.calf_length
 
@@ -210,11 +220,10 @@ class CPG:
 
         x = -calf_len * sin_thigh_calf - thigh_len * sin_thigh
 
-        side_sign = torch.ones_like(x)
-        side_sign[:, (0, 2)] *= -1
+        hip_y = self._hip_y_offset(x)
 
-        y = calf_len * sin_hip * cos_thigh_calf + thigh_len * sin_hip * cos_thigh + side_sign * hip_len * cos_hip
-        z = -calf_len * cos_hip * cos_thigh_calf - thigh_len * cos_hip * cos_thigh + side_sign * hip_len * sin_hip
+        y = calf_len * sin_hip * cos_thigh_calf + thigh_len * sin_hip * cos_thigh + hip_y * cos_hip
+        z = -calf_len * cos_hip * cos_thigh_calf - thigh_len * cos_hip * cos_thigh + hip_y * sin_hip
 
         return torch.stack((x, y, z), dim=2)
 

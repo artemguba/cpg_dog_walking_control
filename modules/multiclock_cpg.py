@@ -205,14 +205,7 @@ class MultiClockCPG(CPG):
     @torch.no_grad()
     def foot_positions(self):
         """Return current FL/FR/RL/RR feet; this operation never advances time."""
-        fr = 2 * (self._r - self.cfg.mu_range[0]) / (self.cfg.mu_range[1] - self.cfg.mu_range[0]) - 1
-        x = -self.cfg.max_step_length * fr[:, :, 0] * torch.cos(self._theta)
-        y = self.cfg.max_step_length * fr[:, :, 1] * torch.cos(self._theta)
-        distance = torch.where(torch.sin(self._theta) > 0, self._ground_clearance, self._ground_penetration)
-        z = -self._robot_height + distance * torch.sin(self._theta)
-        y[:, (0, 2)] -= self.cfg.hip_length
-        y[:, (1, 3)] += self.cfg.hip_length
-        return torch.stack((x, y, z), dim=2)
+        return self._current_foot_positions()
 
     def map_foot_positions(self, actions):
         self.update_oscillator_states(actions)

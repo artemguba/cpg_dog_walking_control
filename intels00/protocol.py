@@ -13,6 +13,7 @@ GRAPHS = ("none", "chain", "ring", "star", "full")
 PROFILES = {
     "smoke": (4, 4., .8, (.1, .2), ("full",)),
     "pilot": (32, 6., 1.5, (.025, .05), ("ring", "full")),
+    "boundary": (32, 6., 1.5, (.025, .05), GRAPHS),
     "full": (256, 10., 2., (.003125, .00625), GRAPHS),
 }
 METRICS = ("cpg", "gait")
@@ -22,7 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def grid(profile):
     if profile == "smoke":
         return [[.4, .8], [.8, .8], [.8, 1.6]]
-    if profile == "pilot":
+    if profile == "boundary":
+        # Exploratory Go2 grid, separate from the pre-existing 62-pair study.
+        # Keep the pilot duration, anchor and endpoints for a paired cross-check.
+        hs, gs = [i / 20 for i in range(8, 17)], (.8, 1.6, 3.2)
+    elif profile == "pilot":
         hs, gs = (.1, .2, .4, .8, 1.6), (.2, .8, 1.6, 3.2)
     else:
         hs = [.0125 * 2**i for i in range(9)]
@@ -71,6 +76,23 @@ def build_spec(args):
         raise ValueError("Use one trained --topologies value with --mode isaac and --checkpoint")
     if args.mode == "isaac" and args.scheduler != "sync":
         raise ValueError("--scheduler applies to neural mode only")
+    engine = getattr(args, "engine", "native")
+    fast = engine != "native"
+    verify = getattr(args, "verify_reset", False) or (fast and args.mode == "isaac")
+    plan_dir = getattr(args, "plan_dir", None)
+    if plan_dir and not fast:
+        raise ValueError("--plan-dir requires --engine cuda or cpp")
+    if verify and args.mode != "isaac":
+        raise ValueError("--verify-reset requires --mode isaac")
+    if args.checkpoint and (fast or verify):
+        raise ValueError("Replay and reset audit require fixed actions, not a checkpoint")
+    if fast and args.scheduler != "sync":
+        raise ValueError("The reference scheduler is native only")
+    if engine == "cpp" and args.mode != "neural":
+        raise ValueError("Use --engine cpp for CPU neural testing. Isaac replay requires --engine cuda.")
+    device = args.device or ("cuda:0" if args.mode == "isaac" or engine == "cuda" else "cpu")
+    if fast and device.split(":")[0] != ("cuda" if engine == "cuda" else "cpu"):
+        raise ValueError("Device incompatible with engine")
     checkpoint = args.checkpoint.resolve() if args.checkpoint else None
     if checkpoint:
         sidecar = checkpoint.parent / "params" / "env.yaml"
@@ -79,7 +101,8 @@ def build_spec(args):
     return dict(schema=1, mode=args.mode, profile=args.profile, topologies=graphs,
                 num_envs=n, seconds=seconds, warmup=warmup, seed=args.seed,
                 speed=args.speed, amplitude=args.amplitude, gain=args.gain, current=args.current,
-                device=args.device or ("cpu" if args.mode == "neural" else "cuda:0"),
+                device=device, engine=engine, verify_reset=verify,
+                plan_dir=str(plan_dir.resolve()) if plan_dir else None,
                 scheduler=args.scheduler if args.mode == "neural" else "native",
                 save_traces=not args.no_traces, grid=grid(args.profile),
                 corners=corners(args.profile, args.refinements),

@@ -1,5 +1,6 @@
 """Headless tonic Go2 task. All Isaac imports are delayed until Kit starts."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 from importlib.metadata import version
 import math
@@ -26,12 +27,23 @@ def _rest_velocity(articulation, n, obs):
     from modules.tonic_locomotion import physx_joint_velocities, physx_view
 
     data = articulation.data
-    observed = [as_torch(getattr(data, name)).clone()
+    observed = [as_torch(getattr(data, name))
                 for name in ("root_lin_vel_b", "root_ang_vel_b")]
-    view = physx_view(articulation)
+    if any(v.shape != (n, 3) or not v.is_floating_point() for v in observed):
+        raise RuntimeError("Unexpected cached velocity at reset")
+    if observed[0].is_cuda:
+        torch.cuda.synchronize(observed[0].device)  # Wait for reset writes on Warp streams.
+    observed = [v.clone() for v in observed]
+    try:
+        view = physx_view(articulation)
+    except RuntimeError as err:
+        raise RuntimeError("INTELS reset requires a live PhysX articulation view") from err
     if not callable(getattr(view, "get_root_velocities", None)):
         raise RuntimeError("INTELS Go2 requires direct PhysX root velocities to verify reset.")
-    measured = as_torch(view.get_root_velocities()).clone()
+    measured = as_torch(view.get_root_velocities())
+    if measured.is_cuda:
+        torch.cuda.synchronize(measured.device)
+    measured = measured.clone()
     if tuple(measured.shape) != (n, 6) or not measured.is_floating_point():
         raise RuntimeError(f"Unexpected PhysX root velocity shape or dtype: {measured.shape}, {measured.dtype}")
     raw = measured.cpu().numpy()
@@ -66,6 +78,13 @@ def rollout(env, policy, job):
     """Observe the first episode only. Timestamp at the beginning of each physics interval."""
     import torch
 
+    engine = job.get("engine", "native")
+    if engine not in ("native", "cpp", "cuda"):
+        raise ValueError(f"Unknown Isaac engine: {engine}")
+    verify = job.get("verify_reset", False) or engine != "native"
+    if verify and (policy is not None or job.get("checkpoint")):
+        raise ValueError("Verified reset and replay require fixed actions")
+    diagnostics = {"engine": engine} if verify else {}
     base = env.unwrapped
     n, device = base.num_envs, base.device
     core = base.cpg._izh
@@ -96,6 +115,13 @@ def rollout(env, policy, job):
         v0, u0 = (x.cpu().numpy().copy() for x in (core.v, core.u))
         if not all(np.isfinite(x).all() for x in (*start.values(), v0, u0)):
             raise ValueError("Nonfinite initial state")
+        audit, targets = {}, None
+        if verify:
+            from .fast.isaac_replay import verify_reset, joint_targets
+            audit = verify_reset(base._robot, rest_w, observed_b, diagnostics)
+            initial_targets = joint_targets(base)
+            if job["save_traces"]:
+                targets = initial_targets.new_empty((total, n, 12))
         # No action intervention on a trained actor. In fixed mode, use a
         # nonzero fore-aft amplitude and zero lateral and reflex corrections.
         fixed = torch.zeros((n, int(base.cfg.action_space)), device=device)
@@ -142,6 +168,8 @@ def rollout(env, policy, job):
             if kin_n:
                 motion["joint_target"][frame] = base._processed_actions[:kin_n]
                 motion["foot_target_local"][frame] = base._foot_position_targets[:kin_n].reshape(kin_n, 12)
+            if targets is not None:
+                targets[frame].copy_(joint_targets(base))
             # Capture target validity and any numerical failure before an
             # automatic reset can erase the state of a terminating episode.
             row[:, 11] = torch.maximum(row[:, 11], core.numerical_failure.double())
@@ -150,25 +178,35 @@ def rollout(env, policy, job):
             counts[frame, :, 1] = base.cpg.clock.delivery_count
             frame += 1
 
-        base._apply_action = sample
-        try:
-            for i in range(steps):
-                action = fixed if policy is None else policy(obs)
-                raw[i] = action
-                obs, _, done, _ = env.step(action)
-                if frame != (i + 1) * DECIMATION:
-                    raise RuntimeError("Expected 4 physics callbacks per policy interval")
-                first = as_torch(done).reshape(-1).bool() & (kind == 0)
-                fall = as_torch(base.reset_terminated).reshape(-1).bool()
-                stop[first] = frame
-                kind[first & fall], kind[first & ~fall] = 1, 2
-                if policy is not None and hasattr(policy, "reset"):
-                    policy.reset(done)
-                if bool((kind != 0).all()):
-                    break
-        finally:
-            base._apply_action = original
+        controller = nullcontext()
+        if engine != "native":
+            from .fast.isaac_replay import replay
+            controller = replay(base.cpg, total, engine, DT, diagnostics, plan_dir=job.get("plan_dir"))
+        loop_start = time.monotonic()
+        with controller:
+            base._apply_action = sample
+            try:
+                for i in range(steps):
+                    action = fixed if policy is None else policy(obs)
+                    raw[i] = action
+                    obs, _, done, _ = env.step(action)
+                    if frame != (i + 1) * DECIMATION:
+                        raise RuntimeError("Expected 4 physics callbacks per policy interval")
+                    first = as_torch(done).reshape(-1).bool() & (kind == 0)
+                    fall = as_torch(base.reset_terminated).reshape(-1).bool()
+                    stop[first] = frame
+                    kind[first & fall], kind[first & ~fall] = 1, 2
+                    if policy is not None and hasattr(policy, "reset"):
+                        policy.reset(done)
+                    if bool((kind != 0).all()):
+                        break
+            finally:
+                base._apply_action = original
 
+        if verify:
+            # done.all() above synchronizes each step. This also includes
+            # control, recording and stepping overhead, not just PhysX.
+            diagnostics["loop_wall_s"] = time.monotonic() - loop_start
         trace = data[:frame].cpu().numpy()
         commands = command[:frame].cpu().numpy()
         currents = current[:frame].cpu().numpy()
@@ -179,13 +217,15 @@ def rollout(env, policy, job):
         if not np.allclose(currents[relevant], job["current"], atol=1e-5, rtol=1e-6):
             raise RuntimeError("The actual Izh current differs from the protocol")
         if job["save_traces"]:
+            if targets is not None:
+                audit["joint_targets"] = targets[:frame].cpu().numpy()
             np.savez_compressed(
                 Path(job["folder"]) / "trace.npz", time_s=np.arange(frame)*DT, trace=trace,
                 end_frames=stops, ending=np.array(endings), first_episode=relevant,
                 initial_v=v0, initial_u=u0, **{"initial_" + k: v for k, v in start.items()},
                 reset_physx_vel_w=rest_w, reset_observed_vel_b=observed_b,
                 **{"motion_" + k: v[:frame].cpu().numpy() for k, v in motion.items()},
-                command_valid=commands, current=currents, clock_counts=clock_counts,
+                command_valid=commands, current=currents, clock_counts=clock_counts, **audit,
                 action_raw=raw[:i+1].cpu().numpy(), action_applied=applied[:i+1].cpu().numpy(),
             )
     episodes = []
@@ -209,7 +249,7 @@ def rollout(env, policy, job):
                                      for leg in window[:, :4].T]
         episodes.append(episode)
     return {"episodes": episodes, "diagnostics": {
-        "scope": "go2_tonic", "frames": frame, "sample_period_s": DT,
+        **diagnostics, "scope": "go2_tonic", "frames": frame, "sample_period_s": DT,
         "reset_velocity_source": "physx_rest", "reset_stale_envs": stale_count,
         "reset_observations_verified": True,
         "motion_envs": kin_n,
@@ -307,6 +347,9 @@ def _run_kit(jobs, save):
                         raise ValueError("Checkpoint changed")
                     runner.load(str(checkpoint))
                     policy = runner.get_inference_policy(device=base.device)
+                if first.get("engine", "native") != "native" and first.get("plan_dir") is None:
+                    from .fast.precompute_cpg import warmup
+                    warmup(first["engine"], base.device)
                 for job in jobs:
                     cfg.cpg_topology = job["topology"]
                     cfg.neural_h_s, cfg.spike_g_s = (v * .001 for v in job["pair_ms"])
